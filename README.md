@@ -41,4 +41,6 @@ iOS：使用 Safari 開啟網站，選擇「分享 → 加入主畫面」。Serv
 
 見 [docs/catalog.md](docs/catalog.md)。匯率來源見 [docs/exchange-rates.md](docs/exchange-rates.md)。
 
+更新持有卡的權益、新增卡片的步驟與工具，見 [docs/maintenance.md](docs/maintenance.md)。
+
 官方卡面可依名稱配對，或按「從官網抓卡面」下載壓縮後存入雲端；來源連結記錄於 `lib/card-images.ts`。圖片失效時自動回退至簡約卡面。卡庫卡面是銀行官方卡面的縮圖，存在 `public/cards/`，執行時不連結銀行圖片；找不到乾淨卡面的卡使用依銀行上色的繪製卡面（見 docs/catalog.md）。

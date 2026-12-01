@@ -1,0 +1,21 @@
+{
+  "_說明": "持有卡的官方權益頁。scan-offers.mjs 會掃這裡的網址，加上帳本裡該卡活動的 registration.url。browser: true 表示頁面由 JavaScript 產生，要用瀏覽器開。",
+  "JCB現金": [
+    "https://bank.sinopac.com/sinopacBT/personal/credit-card/introduction/bankcard/cashcardJCB.html"
+  ],
+  "Sports": ["https://bank.sinopac.com/sinopacbt/personal/credit-card/introduction/bankcard/sportcard.html"],
+  "Ubear": ["https://www.esunbank.com/zh-tw/personal/credit-card/intro/bank-card/u-bear"],
+  "Unicard（UP選）": ["https://www.esunbank.com/zh-tw/personal/credit-card/intro/bank-card/unicard"],
+  "傳說對決聯名卡": ["https://www.dbs.com.tw/personal-zh/cards/dbs-aov/index.html"],
+  "eco永續卡": ["https://www.dbs.com.tw/personal-zh/cards/dbs_eco/index.html"],
+  "J卡": ["https://www.fubon.com/banking/personal/credit_card/all_card/omiyage/omiyage.htm"],
+  "CUBE": [
+    {
+      "url": "https://www.cathay-cube.com.tw/cathaybk/personal/product/credit-card/cards/cube",
+      "browser": true
+    }
+  ],
+  "Richart": [
+    "https://web.taishinbank.com.tw/TSB/personal/credit/intro/overview/future/ab46dfa7-5d88-11f1-b50f-0050568c09e3"
+  ]
+}
