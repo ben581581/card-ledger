@@ -18,7 +18,12 @@ const visible = html =>
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ');
 
-const hasRate = (html, rate) => new RegExp(`(^|[^\\d.])${String(rate).replace('.', '\\.')}\\s*%`).test(html);
+// Banks write 1.5% as 1.50% and 2% as 2.0%, so trailing zeros after the point still count.
+const hasRate = (html, rate) => {
+  const digits = String(rate).replace('.', '\\.');
+  const zeros = Number.isInteger(rate) ? '(?:\\.0+)?' : '0*';
+  return new RegExp(`(^|[^\\d.])${digits}${zeros}\\s*%`).test(html);
+};
 
 console.log(`Catalog last checked ${updatedAt}; ${cards.length} cards\n`);
 let changed = 0;
