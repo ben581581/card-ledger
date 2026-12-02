@@ -1,7 +1,15 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, MapPin, Trash2 } from 'lucide-react';
-import { type Campaign, type Entry, type Ledger, range, today, tracksProgress } from '../../lib/ledger';
+import {
+  type Campaign,
+  type Entry,
+  type Ledger,
+  progress,
+  range,
+  today,
+  tracksProgress,
+} from '../../lib/ledger';
 import { adviseCard, impact, purchaseGain, suggestCampaigns } from '../../lib/advise';
 import { indexEntriesByCampaign } from '../../lib/entry-index';
 import { CardArt } from '../ui/card-art';
@@ -9,7 +17,14 @@ import { Meter } from '../ui/meter';
 import { Sheet } from '../ui/sheet';
 import { money, periodNames, whole } from '../format';
 
-export type Draft = { entry?: Entry; cardId?: string; note?: string; amount?: number | null };
+/** cardId is a choice and sticks; preferCardId (the card centred on 額度) yields to the merchant's best. */
+export type Draft = {
+  entry?: Entry;
+  cardId?: string;
+  preferCardId?: string;
+  note?: string;
+  amount?: number | null;
+};
 
 type Props = {
   data: Ledger;
@@ -74,7 +89,15 @@ export function RecordSheet({
     );
   }, [cards, data, note, amount, date, index]);
   const best = note.trim() && ranked[0]?.advice?.specific ? ranked[0].card.id : null;
-  const cardId = chosenCard || best || cards[0]?.id || '';
+  // With nothing chosen and no merchant to rank by, start from the card in hand: the one centred on
+  // 額度, else the one used last.
+  const lastUsed = useMemo(() => {
+    let pick: Entry | null = null;
+    for (const e of data.entries) if (!pick || e.date >= pick.date) pick = e;
+    return pick && cards.some(c => c.id === pick!.cardId) ? pick.cardId : null;
+  }, [data.entries, cards]);
+  const preferred = cards.some(c => c.id === draft.preferCardId) ? draft.preferCardId : null;
+  const cardId = chosenCard || best || preferred || lastUsed || cards[0]?.id || '';
   const card = data.cards.find(c => c.id === cardId);
   const own = useMemo(
     () => data.campaigns.filter(c => c.cardId === cardId && tracksProgress(c)),
@@ -97,6 +120,16 @@ export function RecordSheet({
     [card, data, chosen, amount, date, index, saved?.id],
   );
   const effectOf = (id: string) => effects.find(e => e.c.id === id);
+  // What each offer has already given this period, before this purchase.
+  const sofar = (c: Campaign) =>
+    card
+      ? progress(
+          c,
+          card,
+          (index.get(c.id) || []).filter(e => e.id !== saved?.id),
+          date || today(),
+        )
+      : null;
   const lost = Math.max(0, ...effects.map(e => e.lost));
   // Same total the card row shows: the everyday rate plus each capped offer this purchase counts towards.
   const gain = amount
@@ -224,12 +257,13 @@ export function RecordSheet({
         </div>
         <div className="picker" ref={picker} role="radiogroup" aria-label="信用卡">
           {ranked.map(({ card: c, advice }) => {
-            const est =
-              amount && advice?.gain != null
-                ? `+${money(advice.gain)}`
-                : advice && advice.rate > 0
-                  ? `${advice.rate}%`
-                  : '—';
+            // The rate always; with an amount, what this purchase would earn beside it.
+            const est = (
+              <>
+                {advice && advice.rate > 0 ? `${advice.rate}%` : '—'}
+                {amount && advice?.gain != null && <small>+{money(advice.gain)}</small>}
+              </>
+            );
             return (
               <button
                 type="button"
@@ -240,9 +274,11 @@ export function RecordSheet({
                 onClick={() => pickCard(c.id)}
               >
                 <CardArt card={c} />
-                {best === c.id && <span className="top">最佳</span>}
                 <b className="name">{c.name}</b>
-                <span className={`est${advice?.specific ? ' good' : ''}`}>{est}</span>
+                <span className={`est${advice?.specific ? ' good' : ''}`}>
+                  {est}
+                  {best === c.id && <i className="best-tag">最佳</i>}
+                </span>
               </button>
             );
           })}
@@ -285,6 +321,7 @@ export function RecordSheet({
                 c={c}
                 checked={chosen.includes(c.id)}
                 effect={effectOf(c.id)}
+                sofar={sofar(c)}
                 onChange={v => toggle(c.id, v)}
               />
             ))}
@@ -395,20 +432,40 @@ export function RecordSheet({
   );
 }
 
+const periodWord: Record<Campaign['period'], string> = {
+  month: '本月',
+  bill: '本期',
+  quarter: '本季',
+  custom: '活動',
+};
+
 function Activity({
   c,
   checked,
   onChange,
   warn,
   effect,
+  sofar,
 }: {
   c: Campaign;
   checked: boolean;
   onChange: (v: boolean) => void;
   warn?: boolean;
   effect?: ReturnType<typeof impact>[number];
+  sofar?: ReturnType<typeof progress> | null;
 }) {
-  const line = c.kind === 'reward' ? `${c.rate}% · 上限 ${money(c.target)}` : `滿額 ${money(c.target)}`;
+  // Room is the decision, so it shows before any amount is typed.
+  const used = sofar?.active
+    ? c.kind === 'reward'
+      ? `${periodWord[c.period]}已領 ${money(sofar.earned)} / ${money(c.target)} 元`
+      : `${periodWord[c.period]}已刷 ${money(sofar.spend)} / 滿 ${money(c.target)}`
+    : '';
+  const line =
+    c.kind === 'reward'
+      ? `${c.rate}% · ${used || `上限 ${money(c.target)} · ${periodNames[c.period]}`}`
+      : used || `滿 ${money(c.target)} · ${periodNames[c.period]}`;
+  const add =
+    effect && checked && c.kind === 'reward' ? ((effect.after - effect.before) / 100) * c.target : 0;
   const left =
     effect && effect.spendLeft !== null
       ? effect.spendLeft <= 0
@@ -426,15 +483,17 @@ function Activity({
       <span className="cell-main">
         <span className="cell-title">{c.name}</span>
         <span className="cell-sub">
-          {left || line} · {periodNames[c.period]}
+          {line}
           {warn && <span style={{ color: 'var(--near)' }}> · 不在活動期間</span>}
         </span>
+        {left && <span className="cell-sub">{left}</span>}
         {effect && (
           <div className="preview">
             <Meter value={effect.before} after={effect.after} goal={c.kind === 'spend'} />
           </div>
         )}
       </span>
+      {add > 0 && <span className="check-gain num">+{money(add)}</span>}
     </label>
   );
 }

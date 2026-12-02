@@ -907,61 +907,6 @@ html[data-sheets] .dock {
 .t-ghost {
   --tone: var(--t3);
 }
-.dial {
-  display: block;
-}
-.dial-track {
-  fill: none;
-  stroke: var(--line2);
-}
-.dial-arc {
-  fill: none;
-  stroke: var(--tone);
-  stroke-linecap: butt;
-  stroke-dashoffset: var(--off);
-  animation: arc 1.3s var(--ease) both;
-  transition: stroke-dashoffset 0.9s var(--ease);
-}
-@keyframes arc {
-  from {
-    stroke-dashoffset: var(--len);
-  }
-}
-.dial-wrap {
-  position: relative;
-  display: grid;
-  place-items: center;
-}
-.dial-center {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-.dial-center strong {
-  font: 400 54px/1 var(--serif);
-  letter-spacing: -0.02em;
-}
-.dial-center strong small {
-  font-size: 20px;
-  margin-left: 2px;
-  color: var(--t2);
-}
-.dial-center span {
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  color: var(--t2);
-  margin-top: 6px;
-}
-.dial-center.mini strong {
-  font-size: 20px;
-}
-.dial-center.mini strong small {
-  font-size: 11px;
-}
 
 /* ── Rows ── */
 .cap {
@@ -1194,6 +1139,68 @@ html[data-sheets] .dock {
   box-shadow: inset 0 0 0 0.5px var(--line2);
   color: var(--t2);
   margin-bottom: 4px;
+}
+/* A registration to do: a ring to tick it off, the rest of the row opens it. */
+.task {
+  padding: 0;
+}
+.task-ring {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 16px 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--seal-text);
+  color: var(--on-ink);
+  transition: transform 0.15s var(--ease);
+}
+.task-ring:active {
+  transform: scale(0.86);
+}
+.task-ring.on {
+  background: var(--done);
+  box-shadow: none;
+}
+.task-ring.off {
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.task-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 11px 0;
+  transition: opacity 0.15s;
+}
+.task-main:active {
+  opacity: 0.6;
+}
+.task-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  font-size: 12px;
+  color: var(--t3);
+}
+.task-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  color: var(--t2);
+  letter-spacing: 0.04em;
+}
+.task-foot button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.search-tip {
+  margin-top: 9px;
 }
 .disclosure {
   display: flex;
@@ -1688,6 +1695,16 @@ html[data-sheets] .dock {
   color: var(--on-ink);
   box-shadow: none;
 }
+.tags-more {
+  font-size: 12px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 0.5px var(--rule);
+  color: var(--t1);
+}
+.tags-more:active {
+  opacity: 0.6;
+}
 .verified {
   display: inline-flex;
   align-items: center;
@@ -1831,6 +1848,58 @@ html[data-sheets] .dock {
   letter-spacing: -0.02em;
   color: var(--t1);
   margin-top: 4px;
+}
+/* The same ruler as the 額度 rows, so a campaign reads the same wherever it is opened. */
+.detail-meter {
+  margin-top: 16px;
+}
+.detail-used {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--t3);
+}
+.detail-used b {
+  font-weight: 400;
+  color: var(--t2);
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 16px;
+  border-top: 0.5px solid var(--line2);
+  border-bottom: 0.5px solid var(--line2);
+}
+.facts > div {
+  min-width: 0;
+  padding: 10px 0 10px 12px;
+}
+.facts > div:first-child {
+  padding-left: 0;
+}
+.facts > div + div {
+  border-left: 0.5px solid var(--line);
+}
+.facts dt {
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--t3);
+}
+.facts dd {
+  font: 400 22px/1.2 var(--serif);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.facts dd small {
+  font: 400 11px var(--sans);
+  letter-spacing: 0.04em;
+  color: var(--t3);
+  margin-left: 3px;
 }
 .card-hero {
   width: min(80%, 310px);
@@ -2054,16 +2123,32 @@ html[data-sheets] .dock {
 .pick span.est.good {
   color: var(--done);
 }
-.pick .top {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  padding: 2px 6px;
+/* 「最佳」sits with the figures, never over the card face. */
+.pick span.est small {
+  font: 400 11.5px var(--sans);
+  color: var(--t3);
+  margin-left: 5px;
+}
+.pick span.est.good small {
+  color: var(--done);
+}
+.best-tag {
+  display: inline-block;
+  vertical-align: 2px;
+  margin-left: 6px;
+  padding: 0 5px;
   border-radius: 3px;
-  background: var(--seal);
-  color: var(--paper);
+  font: 500 10px/16px var(--sans);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  color: var(--seal-text);
+  box-shadow: inset 0 0 0 1px var(--seal);
+}
+.check-gain {
+  flex: none;
+  align-self: center;
+  font: 400 19px var(--serif);
+  color: var(--done);
 }
 .check-cell {
   position: relative;

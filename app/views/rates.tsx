@@ -29,6 +29,23 @@ const official = {
   jcb: 'https://www.specialoffers.jcb/zh-tw/services/other/rate/',
 };
 
+/** 10000 → 10,000 as it is typed; fxInput reads grouped thousands. */
+const grouped = (value: string) => {
+  const [whole, ...rest] = value.replace(/[^\d.]/g, '').split('.');
+  const head = whole.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return rest.length ? `${head}.${rest.join('').slice(0, 2)}` : head;
+};
+
+// The last good quotes, so a failed read still shows numbers (marked as old) instead of nothing.
+const remembered = (code: FxCurrency): FxSnapshot | undefined => {
+  try {
+    const v = JSON.parse(localStorage.getItem(`cardi-fx-last-${code}`) || 'null') as FxSnapshot | null;
+    return v && v.currency === code && Array.isArray(v.quotes) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const places: Record<FxCurrency, [string, string]> = {
   JPY: ['🇯🇵', '日本'],
   KRW: ['🇰🇷', '韓國'],
@@ -52,7 +69,9 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
       return 'JPY';
     }
   });
-  const [amount, setAmount] = useState<string>(() => FX_CURRENCIES.find(c => c.code === currency)!.example);
+  const [amount, setAmount] = useState<string>(() =>
+    grouped(FX_CURRENCIES.find(c => c.code === currency)!.example),
+  );
   const [fee, setFee] = useState(() => {
     try {
       return localStorage.getItem('cardi-fx-fee') || '1.5';
@@ -92,6 +111,8 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
     }, 14000);
     setLoading(true);
     setError('');
+    const last = remembered(currency);
+    if (last) setSnapshots(prev => (prev[currency] ? prev : { ...prev, [currency]: last }));
     fetch(`/api/exchange-rates?currency=${currency}`, { signal: controller.signal, cache: 'no-store' })
       .then(async response => {
         if (!response.ok) throw new Error();
@@ -104,6 +125,9 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
         )
           throw new Error();
         setSnapshots(prev => ({ ...prev, [currency]: snapshot }));
+        try {
+          localStorage.setItem(`cardi-fx-last-${currency}`, JSON.stringify(snapshot));
+        } catch {}
         setLoading(false);
       })
       .catch(() => {
@@ -166,7 +190,7 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
             aria-pressed={currency === c.code}
             onClick={() => {
               setCurrency(c.code);
-              setAmount(c.example);
+              setAmount(grouped(c.example));
             }}
           >
             <span aria-hidden="true">{places[c.code][0]}</span>
@@ -187,7 +211,7 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
             inputMode="decimal"
             autoComplete="off"
             value={amount}
-            onChange={e => setAmount(e.target.value)}
+            onChange={e => setAmount(grouped(e.target.value))}
             aria-invalid={parsedAmount === null}
           />
         </div>
@@ -212,8 +236,37 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
         </p>
       )}
 
+      {picks.length > 0 && (
+        <>
+          <div className="section-head">
+            <h2>在{place}刷哪張</h2>
+            <span>扣回饋後的實際成本</span>
+          </div>
+          <div className="group">
+            {picks.map(a => {
+              const cost = twd && a.gain !== null ? twd.total - a.gain : null;
+              return (
+                <div key={a.card.id} className="cell">
+                  <CardArt card={a.card} compact />
+                  <div className="cell-main">
+                    <span className="cell-title">{a.card.name}</span>
+                    <span className="cell-sub clip">
+                      {(a.parts.find(p => !p.full) || a.parts[0])?.c.name}
+                    </span>
+                  </div>
+                  <div className="cell-end">
+                    {cost !== null ? `NT$ ${plainMoney(Math.round(cost))}` : `${rateNumber(a.rate)}%`}
+                    <small>回饋 {rateNumber(a.rate)}%</small>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
       <div className="section-head">
-        <h2>換算成台幣</h2>
+        <h2>換算依據</h2>
         <button
           onClick={() => setAttempt(v => v + 1)}
           disabled={loading}
@@ -232,13 +285,10 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
           </span>
         </div>
       )}
-      {quotes.length > 0 && (!sameDay || stale) && (
+      {quotes.length > 0 && stale && (
         <div className="banner info">
           <Info size={16} />
-          <span>
-            {!sameDay ? '各卡組織報價日期不同，比較時請留意日期。' : ''}
-            {stale ? ' 部分報價較舊，請先核對來源。' : ''}
-          </span>
+          <span>部分報價較舊，請先核對來源與日期。</span>
         </div>
       )}
       <div className="group" aria-busy={loading}>
@@ -287,35 +337,6 @@ export function RatesView({ data, today }: { data: Ledger; today: string }) {
           </div>
         ))}
       </div>
-
-      {picks.length > 0 && (
-        <>
-          <div className="section-head">
-            <h2>在{place}刷哪張</h2>
-            <span>扣回饋後的實際成本</span>
-          </div>
-          <div className="group">
-            {picks.map(a => {
-              const cost = twd && a.gain !== null ? twd.total - a.gain : null;
-              return (
-                <div key={a.card.id} className="cell">
-                  <CardArt card={a.card} compact />
-                  <div className="cell-main">
-                    <span className="cell-title">{a.card.name}</span>
-                    <span className="cell-sub clip">
-                      {(a.parts.find(p => !p.full) || a.parts[0])?.c.name}
-                    </span>
-                  </div>
-                  <div className="cell-end">
-                    {cost !== null ? `NT$ ${plainMoney(Math.round(cost))}` : `${rateNumber(a.rate)}%`}
-                    <small>回饋 {rateNumber(a.rate)}%</small>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
 
       <p className="caption">
         資料整理：優率網

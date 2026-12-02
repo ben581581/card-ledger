@@ -1,16 +1,16 @@
 'use client';
 import { useDeferredValue, useMemo, useState } from 'react';
+import { CalendarClock, Check, ChevronDown, ChevronRight, Search, Tag, X } from 'lucide-react';
 import {
-  CalendarCheck,
-  CalendarClock,
-  ChevronDown,
-  ChevronRight,
-  Search,
-  Sparkles,
-  Tag,
-  X,
-} from 'lucide-react';
-import { type Campaign, type Card, type Ledger, addDays, range } from '../../lib/ledger';
+  type Campaign,
+  type Card,
+  type Ledger,
+  addDays,
+  progress,
+  range,
+  tracksProgress,
+} from '../../lib/ledger';
+import { opensOnDay, registeredFor, registrationClosed } from '../../lib/registration';
 import { featuredChannels, normalizeChannel } from '../../lib/channels';
 import { type Advice, advise, adviceState } from '../../lib/advise';
 import { type Catalog, betterAtMerchant } from '../../lib/catalog';
@@ -29,6 +29,7 @@ type Props = {
   onCatalog: (id: string) => void;
   onRecord: (cardId: string, note: string, amount: number | null) => void;
   onAddCampaign: () => void;
+  onRegister: (campaignId: string, done: boolean) => void;
 };
 
 function adviceLine(a: Advice) {
@@ -72,6 +73,7 @@ export function OffersView({
   onCatalog,
   onRecord,
   onAddCampaign,
+  onRegister,
 }: Props) {
   const [query, setQuery] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -121,6 +123,9 @@ export function OffersView({
           />
         </label>
       </div>
+      {!deferred && (
+        <p className="caption search-tip">輸入通路，所有卡一起比；加上金額，算出這筆實拿多少。</p>
+      )}
       {!!featured.length && (
         <div className="chips" role="group" aria-label="熱門通路">
           {featured.map(({ channel, cardCount }) => {
@@ -237,7 +242,14 @@ export function OffersView({
           )}
         </>
       ) : (
-        <Browse data={data} today={today} onOffer={onOffer} onCard={onCard} onAdd={onAddCampaign} />
+        <Browse
+          data={data}
+          today={today}
+          onOffer={onOffer}
+          onCard={onCard}
+          onAdd={onAddCampaign}
+          onRegister={onRegister}
+        />
       )}
     </div>
   );
@@ -277,14 +289,18 @@ function Browse({
   onOffer,
   onCard,
   onAdd,
+  onRegister,
 }: {
   data: Ledger;
   today: string;
   onOffer: (id: string, query: string) => void;
   onCard: (id: string) => void;
   onAdd: () => void;
+  onRegister: (campaignId: string, done: boolean) => void;
 }) {
   const [allTasks, setAllTasks] = useState(false);
+  const [handledOpen, setHandledOpen] = useState(false);
+  const [openDates, setOpenDates] = useState<string[]>([]);
   const cards = useMemo(() => new Map(data.cards.map(c => [c.id, c])), [data.cards]);
   const live = useMemo(
     () =>
@@ -294,11 +310,40 @@ function Browse({
       }),
     [data.campaigns, cards, today],
   );
+  // Many offers often end together (a year-end turnover); one line per date keeps the list readable.
   const ending = useMemo(() => {
     const limit = addDays(today, 30);
-    return live.filter(c => c.end && c.end <= limit).sort((a, b) => a.end.localeCompare(b.end));
+    const soon = live.filter(c => c.end && c.end <= limit).sort((a, b) => a.end.localeCompare(b.end));
+    const byDate = new Map<string, Campaign[]>();
+    for (const c of soon) byDate.set(c.end, [...(byDate.get(c.end) || []), c]);
+    return { count: soon.length, groups: [...byDate.entries()] };
   }, [live, today]);
-  const tasks = useMemo(() => live.filter(c => c.registration?.type === 'required' && !c.queryOnly), [live]);
+  const index = useMemo(() => indexEntriesByCampaign(data.entries), [data.entries]);
+  // A registration is done once the person ticks it, or moot once the goal is met or the quota gone.
+  const { tasks, handled } = useMemo(() => {
+    const day = Number(today.slice(8, 10));
+    const all = live
+      .filter(c => c.registration?.type === 'required' && !c.queryOnly)
+      .map(c => {
+        const card = cards.get(c.cardId)!;
+        const done = registeredFor(c.registration, today, c.start);
+        const met =
+          tracksProgress(c) &&
+          !card.lookupOnly &&
+          progress(c, card, index.get(c.id) || [], today).remaining === 0 &&
+          c.target > 0;
+        const reason = done ? '已登錄' : met ? (c.kind === 'spend' ? '已達標' : '已領滿') : '';
+        const closed = !reason && registrationClosed(c.registration) ? '名額已額滿' : '';
+        const opens = opensOnDay(c.registration!.label);
+        // Already open this month comes first, then by how soon it opens; no date last.
+        const wait = opens === null ? 40 : opens <= day ? -1 : opens - day;
+        return { c, card, done, why: reason || closed, wait };
+      });
+    return {
+      tasks: all.filter(t => !t.why).sort((a, b) => a.wait - b.wait),
+      handled: all.filter(t => t.why),
+    };
+  }, [live, cards, today, index]);
   const grouped = useMemo(
     () =>
       data.cards
@@ -319,52 +364,105 @@ function Browse({
         </button>
       </div>
     );
-  const shownTasks = allTasks ? tasks : tasks.slice(0, 3);
+  const shownTasks = allTasks ? tasks : tasks.slice(0, 4);
+  let endingShown = 0;
   return (
     <>
-      {tasks.length > 0 && (
+      {tasks.length + handled.length > 0 && (
         <>
           <div className="section-head">
             <h2 className="tone near">需要登錄才有回饋</h2>
             <span className="num">{tasks.length}</span>
           </div>
-          <div className="group">
-            {shownTasks.map(c => (
-              <Line
-                key={c.id}
-                c={c}
-                card={cards.get(c.cardId)!}
-                icon={<CalendarCheck size={18} style={{ color: 'var(--near)' }} />}
-                sub={c.registration?.label || ''}
-                onOpen={() => onOffer(c.id, '')}
-              />
-            ))}
-          </div>
-          {tasks.length > 3 && (
+          {tasks.length > 0 ? (
+            <div className="group">
+              {shownTasks.map(({ c, card }) => (
+                <TaskLine
+                  key={c.id}
+                  c={c}
+                  card={card}
+                  done={false}
+                  sub={c.registration?.label || ''}
+                  onToggle={() => onRegister(c.id, true)}
+                  onOpen={() => onOffer(c.id, '')}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="caption" style={{ marginTop: 4 }}>
+              這期要登錄的都處理好了。
+            </p>
+          )}
+          {tasks.length > 4 && (
             <button className="disclosure" aria-expanded={allTasks} onClick={() => setAllTasks(v => !v)}>
               {allTasks ? '收起' : `全部 ${tasks.length} 項`}
               <ChevronDown size={15} />
             </button>
           )}
+          <div className="task-foot">
+            <span>{tasks.length ? '登錄好了就點左邊圓圈，這期不再出現' : ''}</span>
+            {handled.length > 0 && (
+              <button aria-expanded={handledOpen} onClick={() => setHandledOpen(v => !v)}>
+                已處理 <span className="num">{handled.length}</span>
+                <ChevronDown size={13} />
+              </button>
+            )}
+          </div>
+          {handledOpen && handled.length > 0 && (
+            <div className="group" style={{ marginTop: 6 }}>
+              {handled.map(({ c, card, done, why }) => (
+                <TaskLine
+                  key={c.id}
+                  c={c}
+                  card={card}
+                  done={done}
+                  sub={why}
+                  onToggle={done ? () => onRegister(c.id, false) : undefined}
+                  onOpen={() => onOffer(c.id, '')}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
-      {ending.length > 0 && (
+      {ending.count > 0 && (
         <>
           <div className="section-head">
-            <h2>30 天內到期</h2>
-            <span className="num">{ending.length}</span>
+            <h2>即將結束</h2>
+            <span className="num">{ending.count}</span>
           </div>
           <div className="group">
-            {ending.slice(0, 5).map(c => (
-              <Line
-                key={c.id}
-                c={c}
-                card={cards.get(c.cardId)!}
-                icon={<CalendarClock size={18} style={{ color: 'var(--t2)' }} />}
-                sub={`${shortDate(c.end)} 結束`}
-                onOpen={() => onOffer(c.id, '')}
-              />
-            ))}
+            {ending.groups.map(([date, list]) => {
+              if (endingShown >= 5) return null;
+              if (list.length < 3 || openDates.includes(date)) {
+                const rows = list.slice(0, openDates.includes(date) ? list.length : 5 - endingShown);
+                endingShown += rows.length;
+                return rows.map(c => (
+                  <Line
+                    key={c.id}
+                    c={c}
+                    card={cards.get(c.cardId)!}
+                    icon={<CalendarClock size={18} style={{ color: 'var(--t2)' }} />}
+                    sub={`${shortDate(c.end)} 結束`}
+                    onOpen={() => onOffer(c.id, '')}
+                  />
+                ));
+              }
+              endingShown += 1;
+              const holders = new Set(list.map(c => c.cardId)).size;
+              return (
+                <button key={date} className="cell" onClick={() => setOpenDates(v => [...v, date])}>
+                  <CalendarClock size={18} style={{ color: 'var(--t2)' }} />
+                  <div className="cell-main">
+                    <span className="cell-title">
+                      {list.length} 項活動 {shortDate(date)} 一起結束
+                    </span>
+                    <span className="cell-sub">{holders} 張卡 · 點開看全部</span>
+                  </div>
+                  <ChevronDown size={16} className="chev" />
+                </button>
+              );
+            })}
           </div>
         </>
       )}
@@ -390,11 +488,50 @@ function Browse({
           );
         })}
       </div>
-      <p className="caption" style={{ display: 'flex', gap: 6 }}>
-        <Sparkles size={13} style={{ marginTop: 2 }} />
-        輸入通路會直接比較所有卡；加上金額，會算出這筆實際能拿多少。
-      </p>
     </>
+  );
+}
+
+/** A registration to do: the ring marks it registered for this round, the rest opens the offer. */
+function TaskLine({
+  c,
+  card,
+  done,
+  sub,
+  onToggle,
+  onOpen,
+}: {
+  c: Campaign;
+  card: Card;
+  done: boolean;
+  sub: string;
+  onToggle?: () => void;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="cell task">
+      {onToggle ? (
+        <button
+          className={`task-ring${done ? ' on' : ''}`}
+          aria-pressed={done}
+          aria-label={done ? `${c.name} 取消已登錄` : `${c.name} 標記為已登錄`}
+          onClick={onToggle}
+        >
+          {done && <Check size={13} strokeWidth={2.6} />}
+        </button>
+      ) : (
+        <span className="task-ring off" aria-hidden="true" />
+      )}
+      <button className="task-main" onClick={onOpen}>
+        <div className="cell-main">
+          <span className="cell-title">{c.name}</span>
+          <span className="cell-sub clip">
+            {card.name} · {sub}
+          </span>
+        </div>
+        <span className={`rate num${c.kind === 'spend' ? ' dim' : ''}`}>{shortRate(c)}</span>
+      </button>
+    </div>
   );
 }
 

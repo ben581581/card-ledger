@@ -95,6 +95,10 @@ export default function App() {
     save,
   } = useLedger(!!modal || !!draft);
   const scroll = useRef<Partial<Record<Tab, number>>>({});
+  const centred = useRef<string | null>(null);
+  const onPick = useCallback((id: string) => {
+    centred.current = id;
+  }, []);
 
   useEffect(() => {
     const wake = () => {
@@ -225,6 +229,29 @@ export default function App() {
     });
   }
 
+  /** Ticking a registration off records the day; it comes back by itself when the next round opens. */
+  async function markRegistered(id: string, done: boolean) {
+    const c = data.campaigns.find(x => x.id === id);
+    if (saving || !c?.registration) return;
+    const before = data;
+    const { doneOn: _, ...rest } = c.registration;
+    const registration = done ? { ...rest, doneOn: now } : rest;
+    haptic();
+    if (
+      await save(
+        { ...data, campaigns: data.campaigns.map(x => (x.id === id ? { ...x, registration } : x)) },
+        true,
+      )
+    )
+      setToast({
+        text: done ? `${c.name} 已登錄` : `${c.name} 改回未登錄`,
+        undo: () => {
+          setToast(null);
+          void save(before);
+        },
+      });
+  }
+
   async function addFromCatalog(entry: CatalogCard, closeDay: number, lookupOnly: boolean) {
     if (saving) return;
     const { card, campaigns } = catalogToLedger(entry, () => crypto.randomUUID(), closeDay, lookupOnly, now);
@@ -295,6 +322,9 @@ export default function App() {
           val('registrationUrl'),
         ),
       };
+      // Editing the wording keeps a registration already ticked off.
+      const doneOn = data.campaigns.find(x => x.id === id)?.registration?.doneOn;
+      if (doneOn && c.registration?.type === 'required') c.registration.doneOn = doneOn;
       if (c.registration?.url && !safeRegistrationUrl(c.registration.url)) {
         setError('請填入 HTTPS 官方說明或登錄網址。');
         return;
@@ -364,6 +394,7 @@ export default function App() {
                 onSync={() => void load()}
                 onOpen={id => setDetail({ kind: 'campaign', id })}
                 onCard={id => setDetail({ kind: 'card', id })}
+                onPick={onPick}
                 onEntry={openEntry}
                 onRecord={cardId => record({ cardId })}
                 onAddCampaign={cardId => edit({ type: 'campaign', cardId })}
@@ -382,6 +413,7 @@ export default function App() {
                   onCatalog={id => setDetail({ kind: 'catalog', id })}
                   onRecord={(cardId, note, amount) => record({ cardId, note, amount })}
                   onAddCampaign={() => edit({ type: 'campaign' })}
+                  onRegister={(id, done) => void markRegistered(id, done)}
                 />
               </div>
             )}
@@ -425,7 +457,7 @@ export default function App() {
           disabled={!ready}
           onClick={() => {
             haptic();
-            record();
+            record(tab === 'home' && centred.current ? { preferCardId: centred.current } : {});
           }}
         >
           <span>記</span>
@@ -532,10 +564,15 @@ function DetailSheet({
   onAddCatalog,
 }: DetailProps) {
   const editEntry = (entry: Entry) => onRecord({ entry });
+  // An offer being tracked opens the same progress sheet as on 額度; only lookup offers keep the plain one.
+  const offerRow =
+    detail.kind === 'offer'
+      ? trackedRows(data, now).find(r => r.c.id === detail.id && r.p.active)
+      : undefined;
   return (
     <Sheet
       key={detail.kind + ('id' in detail ? detail.id : '')}
-      title={detailTitle[detail.kind]}
+      title={offerRow ? detailTitle.campaign : detailTitle[detail.kind]}
       full={detail.kind === 'history'}
       onClose={onClose}
     >
@@ -555,7 +592,19 @@ function DetailSheet({
             <p className="caption">這個活動已被刪除。</p>
           );
         })()}
+      {detail.kind === 'offer' && offerRow && (
+        <CampaignDetail
+          row={offerRow}
+          data={data}
+          today={now}
+          query={detail.query}
+          onEntry={() => onRecord({ cardId: offerRow.card.id, note: detail.query })}
+          onEdit={() => onEdit({ type: 'campaign', value: offerRow.c })}
+          onEditEntry={editEntry}
+        />
+      )}
       {detail.kind === 'offer' &&
+        !offerRow &&
         (() => {
           const c = data.campaigns.find(x => x.id === detail.id);
           const card = data.cards.find(x => x.id === c?.cardId);

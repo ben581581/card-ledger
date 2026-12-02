@@ -28,6 +28,8 @@ type Props = {
   onAddCampaign: (cardId?: string) => void;
   onAddCard: () => void;
   onHistory: () => void;
+  /** The card centred in the picker, so the 記 button can start from it. */
+  onPick?: (cardId: string) => void;
 };
 
 export function HomeView({
@@ -46,6 +48,7 @@ export function HomeView({
   onAddCampaign,
   onAddCard,
   onHistory,
+  onPick,
 }: Props) {
   const index = useMemo(() => indexEntriesByCampaign(data.entries), [data.entries]);
   const rows = useMemo(() => trackedRows(data, on, index), [data, on, index]);
@@ -78,6 +81,10 @@ export function HomeView({
   const [pickedId, setPickedId] = useState<string | null>(null);
   const at = Math.max(0, pickedId ? order.indexOf(pickedId) : 0);
   const selected = stack[at];
+  const selectedId = selected?.card.id;
+  useEffect(() => {
+    if (selectedId) onPick?.(selectedId);
+  }, [selectedId, onPick]);
   useLayoutEffect(() => {
     const el = rail.current;
     const slide = el?.children[at] as HTMLElement | undefined;

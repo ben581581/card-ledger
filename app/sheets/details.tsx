@@ -8,9 +8,9 @@ import { displayPeriod } from '../../lib/display-period';
 import { type Row, offerActive, pace, rateText, resetsOn } from '../../lib/insights';
 import { RegistrationNotice } from '../registration-notice';
 import { CardArt } from '../ui/card-art';
-import { Dial } from '../ui/meter';
+import { Meter } from '../ui/meter';
 import { Num } from '../ui/num';
-import { daysText, money, periodNames, shortDate, shortRate, statusLabel, whole } from '../format';
+import { money, periodNames, rangeText, shortDate, shortRate, statusLabel, whole } from '../format';
 
 function EntryList({
   entries,
@@ -40,10 +40,38 @@ function EntryList({
   );
 }
 
+/** Where an offer applies. Matches for the search come first; a long list folds after a few. */
+function Channels({ channels, query }: { channels: string[]; query: string }) {
+  const [open, setOpen] = useState(false);
+  if (!channels.length) return null;
+  const hits = query ? channels.filter(ch => channelMatches(ch, query)) : [];
+  const ordered = [...hits, ...channels.filter(ch => !hits.includes(ch))];
+  const fold = Math.max(8, hits.length);
+  const shown = open || ordered.length <= fold + 2 ? ordered : ordered.slice(0, fold);
+  return (
+    <>
+      <div className="form-label">適用通路 · {channels.length}</div>
+      <div className="tags">
+        {shown.map(ch => (
+          <span key={ch} className={hits.includes(ch) ? 'hit' : undefined}>
+            {ch}
+          </span>
+        ))}
+        {shown.length < ordered.length && (
+          <button className="tags-more" onClick={() => setOpen(true)}>
+            ＋{ordered.length - shown.length} 個
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function CampaignDetail({
   row: r,
   data,
   today,
+  query = '',
   onEntry,
   onEdit,
   onEditEntry,
@@ -51,6 +79,7 @@ export function CampaignDetail({
   row: Row;
   data: Ledger;
   today: string;
+  query?: string;
   onEntry: () => void;
   onEdit: () => void;
   onEditEntry: (e: Entry) => void;
@@ -77,19 +106,21 @@ export function CampaignDetail({
             ? 'open'
             : 'goal'
           : '';
+  // A repeating window resets; a one-off campaign simply ends.
+  const turn = !r.p.active
+    ? ''
+    : r.c.period === 'custom'
+      ? `${shortDate(r.p.end)} 結束`
+      : reset
+        ? `${shortDate(reset)} 重置`
+        : '';
+  const window = [r.card.name, rangeText(r.p.start, r.p.end), turn].filter(Boolean).join(' · ');
   return (
     <>
       <div className="detail-hero">
-        <Dial value={r.p.percent} size={196} kind={reward ? 'reward' : 'goal'}>
-          <strong className="num">
-            {Math.round(r.p.percent)}
-            <small>%</small>
-          </strong>
-          <span>{reward ? '已使用' : '已達成'}</span>
-        </Dial>
-        <h3>{r.c.name}</h3>
+        <h3 style={{ marginTop: 6 }}>{r.c.name}</h3>
         <p>
-          {r.card.name} · {periodNames[r.c.period]} · <span className={`tag ${tag}`}>{statusLabel(r)}</span>
+          {window} · <span className={`tag ${tag}`}>{statusLabel(r)}</span>
         </p>
         <div className="detail-big">
           {done ? (reward ? '本期回饋已領滿' : '本期已達標') : reward ? '還能刷' : '達標還差'}
@@ -104,6 +135,21 @@ export function CampaignDetail({
               )}
             </b>
           )}
+        </div>
+      </div>
+      <div className="detail-meter">
+        <Meter value={r.p.percent} goal={!reward} done={done} ghost={!r.p.active} />
+        <div className="detail-used num">
+          <span>已刷 NT$ {money(r.p.spend)}</span>
+          <span>
+            {reward ? (
+              <>
+                回饋 <b>{money(r.p.earned)}</b> / {money(r.c.target)} 元
+              </>
+            ) : (
+              <>門檻 NT$ {money(r.c.target)}</>
+            )}
+          </span>
         </div>
       </div>
       {done && reward && reset && r.p.active && (
@@ -123,37 +169,53 @@ export function CampaignDetail({
           <span className="num">剩下每天刷 NT$ {whole(forecast.perDay)} 就能達標。</span>
         </div>
       )}
-      <dl className="kv">
-        <div>
-          <dt>{reward ? '總共可刷' : '消費目標'}</dt>
-          <dd className="num">{r.p.spendLimit === null ? '—' : `NT$ ${whole(r.p.spendLimit)}`}</dd>
-        </div>
-        <div>
-          <dt>本期已刷</dt>
-          <dd className="num">NT$ {money(r.p.spend)}</dd>
-        </div>
-        {reward && (
-          <div>
-            <dt>已領 / 上限</dt>
-            <dd className="num">
-              {money(r.p.earned)} / {money(r.c.target)}
-            </dd>
-          </div>
+      <dl className="facts">
+        {reward ? (
+          <>
+            <div>
+              <dt>回饋率</dt>
+              <dd className="num">{r.c.rate}%</dd>
+            </div>
+            <div>
+              <dt>回饋上限</dt>
+              <dd className="num">
+                {money(r.c.target)}
+                <small>元／{r.c.period === 'custom' ? '活動' : '期'}</small>
+              </dd>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <dt>回饋</dt>
+              <dd className="num">{shortRate({ ...r.c, kind: 'reward' })}</dd>
+            </div>
+            <div>
+              <dt>門檻</dt>
+              <dd className="num">
+                {money(r.c.target)}
+                <small>元</small>
+              </dd>
+            </div>
+          </>
         )}
-        {reward && (
-          <div>
-            <dt>回饋率</dt>
-            <dd className="num">{r.c.rate}%</dd>
-          </div>
-        )}
-        <div className="wide">
-          <dt>計算期間</dt>
-          <dd>
-            {displayPeriod(r.c, r.p)}
-            {r.p.active && <span style={{ color: 'var(--t2)', fontWeight: 400 }}> · {daysText(r.days)}</span>}
+        <div>
+          <dt>剩下</dt>
+          <dd className="num">
+            {!r.p.active ? (
+              <small style={{ marginLeft: 0 }}>非當期</small>
+            ) : Number.isFinite(r.days) ? (
+              <>
+                {r.days}
+                <small>天</small>
+              </>
+            ) : (
+              '長期'
+            )}
           </dd>
         </div>
       </dl>
+      <Channels channels={r.c.channels || []} query={query} />
       {r.c.registration && (
         <div style={{ marginTop: 10 }}>
           <RegistrationNotice value={r.c.registration} />
@@ -215,9 +277,6 @@ export function OfferDetail({
       ),
     [c, card, data.entries, today],
   );
-  const channels = c.channels || [];
-  const hits = query ? channels.filter(ch => channelMatches(ch, query)) : [];
-  const ordered = [...hits, ...channels.filter(ch => !hits.includes(ch))];
   const tracked = !card.lookupOnly && tracksProgress(c);
   const capacity = !p.active
     ? '非活動期間'
@@ -258,18 +317,7 @@ export function OfferDetail({
           <dd>{displayPeriod(c, p)}</dd>
         </div>
       </dl>
-      {channels.length > 0 && (
-        <>
-          <div className="form-label">適用通路 · {channels.length}</div>
-          <div className="tags">
-            {ordered.map(ch => (
-              <span key={ch} className={hits.includes(ch) ? 'hit' : undefined}>
-                {ch}
-              </span>
-            ))}
-          </div>
-        </>
-      )}
+      <Channels channels={c.channels || []} query={query} />
       {c.notes && (
         <>
           <div className="form-label">條件備註</div>
