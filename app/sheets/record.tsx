@@ -85,6 +85,7 @@ export function RecordSheet({
   const off = own.filter(c => !activeOn(c));
   const suggestion = useMemo(() => suggestCampaigns(data, cardId, note, date), [data, cardId, note, date]);
   const chosen = picked ? picked.filter(id => own.some(c => c.id === id)) : suggestion.ids;
+  const guessed = own.find(c => c.id === suggestion.guess);
   // Campaigns this form cannot show, such as query-only offers, stay attached when editing.
   const kept = editing
     ? saved!.campaignIds.filter(id =>
@@ -314,7 +315,15 @@ export function RecordSheet({
           <p className="form-foot">這張卡沒有追蹤中的活動，仍可先儲存消費。</p>
         )}
         {!!note.trim() && !suggestion.matched && own.length > 0 && !picked && (
-          <p className="form-foot">沒有辨識出這個通路，先勾選全部當期活動，可自行調整。</p>
+          <p className="form-foot">
+            沒有辨識出這個通路，
+            {guessed
+              ? `先只算進「${guessed.name}」`
+              : chosen.length
+                ? '先只算一般消費都有的活動'
+                : '先不算進活動'}
+            ，不對可自行調整。
+          </p>
         )}
 
         <div className="form-group" style={{ marginTop: 14 }}>

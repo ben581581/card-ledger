@@ -256,13 +256,61 @@ test('a recognised merchant selects only its offers plus the everyday rate', () 
   assert.deepEqual(suggestCampaigns(data, 'a', '10/6 日本', on).ids.sort(), ['base', 'jp']);
 });
 
-test('an unknown note keeps everything selected, as the person chose the card on purpose', () => {
+test('an unknown note counts towards the everyday rate and one merchant offer', () => {
   const data = {
     cards: [card('a')],
     campaigns: [reward('base', 'a', 1, 50, []), reward('shop', 'a', 3, 300, ['蝦皮'])],
   };
-  assert.deepEqual(suggestCampaigns(data, 'a', '保鮮膜', on), { ids: ['base', 'shop'], matched: false });
-  assert.deepEqual(suggestCampaigns(data, 'a', '', on), { ids: ['base', 'shop'], matched: false });
+  const guessed = { ids: ['base', 'shop'], matched: false, guess: 'shop' };
+  assert.deepEqual(suggestCampaigns(data, 'a', '保鮮膜', on), guessed);
+  assert.deepEqual(suggestCampaigns(data, 'a', '', on), guessed);
+});
+
+test('an unknown merchant never counts towards an offer only for spending abroad', () => {
+  const data = {
+    cards: [card('a')],
+    campaigns: [
+      reward('bonus', 'a', 9, 500, ['App Store', '蝦皮', '麥當勞', '摩斯漢堡']),
+      reward('abroad', 'a', 4, 500, ['日本實體', '韓國實體', '美洲實體', '歐洲實體']),
+    ],
+  };
+  assert.deepEqual(suggestCampaigns(data, 'a', '塑膠袋', on), {
+    ids: ['bonus'],
+    matched: false,
+    guess: 'bonus',
+  });
+  assert.deepEqual(suggestCampaigns(data, 'a', 'Mos', on), { ids: ['bonus'], matched: true });
+  assert.deepEqual(suggestCampaigns(data, 'a', '日本藥妝', on), { ids: ['abroad'], matched: true });
+  const abroadOnly = { cards: [card('a')], campaigns: [data.campaigns[1]] };
+  assert.deepEqual(suggestCampaigns(abroadOnly, 'a', '塑膠袋', on), { ids: [], matched: false });
+});
+
+test('an unknown merchant goes to the offer reached by paying with a phone, then the widest one', () => {
+  const data = {
+    cards: [card('a')],
+    campaigns: [
+      reward('stream', 'a', 10, 100, ['Netflix', 'ChatGPT', 'Gemini', 'Steam', 'Nintendo', 'PlayStation']),
+      reward('online', 'a', 2, 150, ['蝦皮', 'momo', 'LINE Pay', '手機APP綁卡付款']),
+    ],
+  };
+  assert.equal(suggestCampaigns(data, 'a', '泰國東方', on).guess, 'online');
+  const noPay = {
+    cards: [card('a')],
+    campaigns: [data.campaigns[0], reward('few', 'a', 20, 100, ['Spotify'])],
+  };
+  assert.equal(suggestCampaigns(noPay, 'a', '塑膠袋', on).guess, 'stream');
+});
+
+test('an unknown note keeps ordinary spending offers that fit where it was spent', () => {
+  const data = {
+    cards: [card('a')],
+    campaigns: [
+      { ...reward('home', 'a', 0, 10000, ['國內一般消費']), kind: 'spend' },
+      reward('away', 'a', 3, 300, ['海外一般消費']),
+    ],
+  };
+  assert.deepEqual(suggestCampaigns(data, 'a', '塑膠袋', on), { ids: ['home'], matched: false });
+  assert.deepEqual(suggestCampaigns(data, 'a', '日本藥妝', on), { ids: ['away'], matched: false });
 });
 
 test('query-only and untracked campaigns are never preselected', () => {

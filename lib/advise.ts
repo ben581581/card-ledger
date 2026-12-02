@@ -1,5 +1,5 @@
 import { type Campaign, type Card, type Entry, type Ledger, progress, range, tracksProgress } from './ledger';
-import { channelMatcher, generalScope, scopeApplies } from './channels';
+import { channelMatcher, generalScope, isOverseas, normalizeChannel, scopeApplies } from './channels';
 import { indexEntriesByCampaign } from './entry-index';
 
 export type Part = {
@@ -149,12 +149,21 @@ export function advise(
   );
 }
 
-export type Suggestion = { ids: string[]; matched: boolean };
+/** `guess` is the one merchant offer an unrecognised purchase was put towards, if any. */
+export type Suggestion = { ids: string[]; matched: boolean; guess?: string };
+
+/** Offers only for spending abroad, such as 「日本實體」: an unknown merchant is never assumed to be one. */
+const abroadOnly = (c: Campaign) => !!c.channels?.length && c.channels.every(isOverseas);
+/** Offers reached by paying a certain way, which any merchant may take. */
+const paidAnyhow = (c: Campaign) =>
+  (c.channels || []).some(channel => /pay|支付|綁卡/.test(normalizeChannel(channel)));
 
 /**
  * Which tracked campaigns a purchase counts towards.
- * A recognised merchant picks its own offers; an unknown note keeps everything
- * in period selected, because the person chose the card knowing where they were.
+ * A recognised merchant picks its own offers. A purchase counts towards one merchant offer at
+ * most, so an unknown note picks the likeliest one: never an offer only for spending abroad
+ * (a note naming the place is recognised instead), then one reached by paying with a phone,
+ * then the one with the most merchants. Offers for ordinary spending count either way.
  */
 export function suggestCampaigns(
   data: Pick<Ledger, 'cards' | 'campaigns'>,
@@ -167,13 +176,23 @@ export function suggestCampaigns(
   const live = data.campaigns.filter(
     c => c.cardId === cardId && tracksProgress(c) && range(c, card, date).active,
   );
-  const all = live.map(c => c.id);
-  if (!note.trim()) return { ids: all, matched: false };
-  const matches = channelMatcher(note);
-  const hits = live.filter(c => generalScope(c.channels) === null && (c.channels || []).some(matches));
-  if (!hits.length) return { ids: all, matched: false };
   const everyday = live.filter(c => scopeApplies(generalScope(c.channels), note));
-  return { ids: [...new Set([...hits, ...everyday].map(c => c.id))], matched: true };
+  const matches = note.trim() ? channelMatcher(note) : null;
+  const hits = matches
+    ? live.filter(c => generalScope(c.channels) === null && (c.channels || []).some(matches))
+    : [];
+  if (hits.length) return { ids: [...new Set([...hits, ...everyday].map(c => c.id))], matched: true };
+  const guess = live
+    .filter(c => c.kind === 'reward' && generalScope(c.channels) === null && !abroadOnly(c))
+    .sort(
+      (a, b) =>
+        Number(paidAnyhow(b)) - Number(paidAnyhow(a)) ||
+        (b.channels?.length || 0) - (a.channels?.length || 0) ||
+        b.rate - a.rate,
+    )[0];
+  return guess
+    ? { ids: [...new Set([...everyday, guess].map(c => c.id))], matched: false, guess: guess.id }
+    : { ids: everyday.map(c => c.id), matched: false };
 }
 
 export type Impact = { c: Campaign; before: number; after: number; spendLeft: number | null; lost: number };
