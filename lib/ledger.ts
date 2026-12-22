@@ -10,6 +10,8 @@ export type Card = {
   imageZoom?: number;
   lookupOnly?: boolean;
   catalogId?: string;
+  /** Active tier/plan on cards with switchable subscription tiers (e.g. Unicard: simple / pick / up). */
+  plan?: string;
 };
 
 export type Campaign = {

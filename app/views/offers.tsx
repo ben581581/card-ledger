@@ -16,20 +16,24 @@ import { type Advice, advise, adviceState } from '../../lib/advise';
 import { type Catalog, betterAtMerchant } from '../../lib/catalog';
 import { offerActive } from '../../lib/insights';
 import { indexEntriesByCampaign } from '../../lib/entry-index';
+import { type UnicardPlan, isUnicard, unicardPlan, unicardPlanMeta } from '../../lib/unicard';
 import { CardArt, CatalogFace } from '../ui/card-art';
 import { Meter } from '../ui/meter';
+import { UnicardPlanSwitch } from '../ui/unicard-plan';
 import { money, rate as rateNumber, shortDate, shortRate, whole } from '../format';
 
 type Props = {
   data: Ledger;
   today: string;
   catalog: Catalog | null;
+  busy?: boolean;
   onOffer: (campaignId: string, query: string) => void;
   onCard: (id: string) => void;
   onCatalog: (id: string) => void;
   onRecord: (cardId: string, note: string, amount: number | null) => void;
   onAddCampaign: () => void;
   onRegister: (campaignId: string, done: boolean) => void;
+  onPlan?: (cardId: string, plan: UnicardPlan) => void;
 };
 
 function adviceLine(a: Advice) {
@@ -68,12 +72,14 @@ export function OffersView({
   data,
   today,
   catalog,
+  busy = false,
   onOffer,
   onCard,
   onCatalog,
   onRecord,
   onAddCampaign,
   onRegister,
+  onPlan,
 }: Props) {
   const [query, setQuery] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -93,6 +99,7 @@ export function OffersView({
   const [best, ...rest] = results;
   const state = best ? adviceState(best) : 'live';
   const dead = state !== 'live';
+  const unicardInResults = results.find(a => isUnicard(a.card))?.card;
 
   return (
     <div className="view">
@@ -147,6 +154,14 @@ export function OffersView({
 
       {deferred ? (
         <>
+          {unicardInResults && onPlan && (
+            <UnicardPlanSwitch
+              card={unicardInResults}
+              compact
+              disabled={busy}
+              onChange={plan => onPlan(unicardInResults.id, plan)}
+            />
+          )}
           {best ? (
             <button
               className={`best${dead ? ' dead' : ''}`}
@@ -474,12 +489,14 @@ function Browse({
         {grouped.map(({ card, offers }) => {
           const active = offers.filter(c => offerActive(c, card, today));
           const top = Math.max(0, ...active.filter(c => c.kind !== 'spend').map(c => c.rate));
+          const planTag = isUnicard(card) ? unicardPlanMeta(unicardPlan(card)).label : '';
           return (
             <button key={card.id} className="cell" onClick={() => onCard(card.id)}>
               <CardArt card={card} compact />
               <div className="cell-main">
                 <span className="cell-title">{card.name}</span>
                 <span className="cell-sub">
+                  {planTag ? `${planTag} · ` : ''}
                   {active.length} 項當期優惠{top > 0 && ` · 最高 ${top}%`}
                 </span>
               </div>

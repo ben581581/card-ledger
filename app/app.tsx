@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import dynamic from 'next/dynamic';
 import { AlertCircle, Check, RefreshCw } from 'lucide-react';
 import { useLedger } from './use-ledger';
@@ -18,6 +18,7 @@ import { parseChannels } from '../lib/channels';
 import { registrationFromFields, safeRegistrationUrl } from '../lib/registration';
 import { trackedRows } from '../lib/insights';
 import { type Catalog, type CatalogCard, catalogToLedger } from '../lib/catalog';
+import { type UnicardPlan, applyCardPlans, unicardPlanMeta } from '../lib/unicard';
 import { HomeView } from './views/home';
 import { OffersView } from './views/offers';
 import { Sheet } from './ui/sheet';
@@ -99,6 +100,7 @@ export default function App() {
   const onPick = useCallback((id: string) => {
     centred.current = id;
   }, []);
+  const viewData = useMemo(() => applyCardPlans(data), [data]);
 
   useEffect(() => {
     const wake = () => {
@@ -252,6 +254,22 @@ export default function App() {
       });
   }
 
+  async function setCardPlan(cardId: string, plan: UnicardPlan) {
+    const card = data.cards.find(x => x.id === cardId);
+    if (saving || !card || card.plan === plan) return;
+    const before = data;
+    const meta = unicardPlanMeta(plan);
+    haptic();
+    if (await save({ ...data, cards: data.cards.map(x => (x.id === cardId ? { ...x, plan } : x)) }, true))
+      setToast({
+        text: `${card.name} 切換為${meta.label}（${meta.total}%）`,
+        undo: () => {
+          setToast(null);
+          void save(before);
+        },
+      });
+  }
+
   async function addFromCatalog(entry: CatalogCard, closeDay: number, lookupOnly: boolean) {
     if (saving) return;
     const { card, campaigns } = catalogToLedger(entry, () => crypto.randomUUID(), closeDay, lookupOnly, now);
@@ -292,6 +310,7 @@ export default function App() {
         lookupOnly: val('lookupOnly') === 'yes',
         imageZoom: Number(val('imageZoom')) || 1,
         ...(previous?.catalogId ? { catalogId: previous.catalogId } : {}),
+        ...(previous?.plan ? { plan: previous.plan } : {}),
         ...(mode === 'auto' ? {} : { imageUrl: mode === 'none' ? '' : val('imageUrl').trim() }),
       };
       if (c.imageUrl && !safeImageUrl(c.imageUrl)) {
@@ -405,15 +424,17 @@ export default function App() {
             {seen.has('offers') && (
               <div hidden={tab !== 'offers'}>
                 <OffersView
-                  data={data}
+                  data={viewData}
                   today={now}
                   catalog={catalog}
+                  busy={saving}
                   onOffer={(id, query) => setDetail({ kind: 'offer', id, query })}
                   onCard={id => setDetail({ kind: 'card', id })}
                   onCatalog={id => setDetail({ kind: 'catalog', id })}
                   onRecord={(cardId, note, amount) => record({ cardId, note, amount })}
                   onAddCampaign={() => edit({ type: 'campaign' })}
                   onRegister={(id, done) => void markRegistered(id, done)}
+                  onPlan={(cardId, plan) => void setCardPlan(cardId, plan)}
                 />
               </div>
             )}
@@ -467,7 +488,8 @@ export default function App() {
       {detail && (
         <DetailSheet
           detail={detail}
-          data={data}
+          data={viewData}
+          rawData={data}
           on={on}
           now={now}
           catalog={catalog}
@@ -477,6 +499,7 @@ export default function App() {
           onRecord={record}
           onEdit={edit}
           onAddCatalog={addFromCatalog}
+          onPlan={(cardId, plan) => void setCardPlan(cardId, plan)}
         />
       )}
       {draft && (
@@ -538,6 +561,7 @@ export default function App() {
 type DetailProps = {
   detail: Detail;
   data: Ledger;
+  rawData: Ledger;
   on: string;
   now: string;
   catalog: Catalog | null;
@@ -547,12 +571,14 @@ type DetailProps = {
   onRecord: (d?: Draft) => void;
   onEdit: (m: Modal) => void;
   onAddCatalog: (entry: CatalogCard, closeDay: number, lookupOnly: boolean) => void;
+  onPlan: (cardId: string, plan: UnicardPlan) => void;
 };
 
 // Always read from the ledger, so an open sheet follows a sync instead of showing a stale copy.
 function DetailSheet({
   detail,
   data,
+  rawData,
   on,
   now,
   catalog,
@@ -562,8 +588,11 @@ function DetailSheet({
   onRecord,
   onEdit,
   onAddCatalog,
+  onPlan,
 }: DetailProps) {
   const editEntry = (entry: Entry) => onRecord({ entry });
+  const rawCampaign = (id: string) => rawData.campaigns.find(x => x.id === id);
+  const rawCard = (id: string) => rawData.cards.find(x => x.id === id);
   // An offer being tracked opens the same progress sheet as on 額度; only lookup offers keep the plain one.
   const offerRow =
     detail.kind === 'offer'
@@ -615,8 +644,10 @@ function DetailSheet({
               data={data}
               today={now}
               query={detail.query}
+              busy={busy}
               onEntry={() => onRecord({ cardId: card.id, note: detail.query })}
-              onEdit={() => onEdit({ type: 'campaign', value: c })}
+              onEdit={() => onEdit({ type: 'campaign', value: rawCampaign(c.id) || c })}
+              onPlan={plan => onPlan(card.id, plan)}
             />
           ) : (
             <p className="caption">這個優惠已被刪除。</p>
@@ -630,11 +661,13 @@ function DetailSheet({
               card={card}
               data={data}
               today={now}
+              busy={busy}
               onEntry={() => onRecord({ cardId: card.id })}
-              onEdit={() => onEdit({ type: 'card', value: card })}
+              onEdit={() => onEdit({ type: 'card', value: rawCard(card.id) || card })}
               onAddCampaign={() => onEdit({ type: 'campaign', cardId: card.id })}
               onOffer={c => onDetail({ kind: 'offer', id: c.id, query: '' })}
               onEditEntry={editEntry}
+              onPlan={plan => onPlan(card.id, plan)}
             />
           ) : (
             <p className="caption">這張卡已被刪除。</p>

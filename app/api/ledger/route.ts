@@ -30,6 +30,7 @@ const schema = z.object({
           color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
           imageZoom: z.number().min(1).max(2).optional(),
           lookupOnly: z.boolean().optional(),
+          plan: z.string().max(40).optional(),
           imageUrl: z
             .string()
             .max(2000)

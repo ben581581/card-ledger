@@ -6,10 +6,12 @@ import { progress, tracksProgress } from '../../lib/ledger';
 import { channelMatches } from '../../lib/channels';
 import { displayPeriod } from '../../lib/display-period';
 import { type Row, offerActive, pace, rateText, resetsOn } from '../../lib/insights';
+import { type UnicardPlan, isUnicard, isUnicardHundredCampaign } from '../../lib/unicard';
 import { RegistrationNotice } from '../registration-notice';
 import { CardArt } from '../ui/card-art';
 import { Meter } from '../ui/meter';
 import { Num } from '../ui/num';
+import { UnicardPlanSwitch } from '../ui/unicard-plan';
 import { money, periodNames, rangeText, shortDate, shortRate, statusLabel, whole } from '../format';
 
 function EntryList({
@@ -256,16 +258,20 @@ export function OfferDetail({
   data,
   today,
   query,
+  busy = false,
   onEntry,
   onEdit,
+  onPlan,
 }: {
   c: Campaign;
   card: Card;
   data: Ledger;
   today: string;
   query: string;
+  busy?: boolean;
   onEntry: () => void;
   onEdit: () => void;
+  onPlan?: (plan: UnicardPlan) => void;
 }) {
   const p = useMemo(
     () =>
@@ -306,6 +312,9 @@ export function OfferDetail({
           {capacity}
         </div>
       </div>
+      {isUnicard(card) && isUnicardHundredCampaign(c) && onPlan && (
+        <UnicardPlanSwitch card={card} disabled={busy} onChange={onPlan} />
+      )}
       {c.registration && (
         <div style={{ marginTop: 6 }}>
           <RegistrationNotice value={c.registration} />
@@ -348,20 +357,24 @@ export function CardDetail({
   card,
   data,
   today,
+  busy = false,
   onEntry,
   onEdit,
   onAddCampaign,
   onOffer,
   onEditEntry,
+  onPlan,
 }: {
   card: Card;
   data: Ledger;
   today: string;
+  busy?: boolean;
   onEntry: () => void;
   onEdit: () => void;
   onAddCampaign: () => void;
   onOffer: (c: Campaign) => void;
   onEditEntry: (e: Entry) => void;
+  onPlan?: (plan: UnicardPlan) => void;
 }) {
   const offers = data.campaigns
     .filter(c => c.cardId === card.id)
@@ -382,6 +395,7 @@ export function CardDetail({
           {card.lookupOnly ? ' · 只查詢優惠' : ` · 每月 ${card.closeDay} 日結帳`}
         </p>
       </div>
+      {isUnicard(card) && onPlan && <UnicardPlanSwitch card={card} disabled={busy} onChange={onPlan} />}
       <div
         className="btn-row"
         style={{ marginTop: 6, gridTemplateColumns: card.lookupOnly ? '1fr' : undefined }}

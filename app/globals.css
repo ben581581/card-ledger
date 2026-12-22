@@ -1458,6 +1458,31 @@ html[data-sheets] .dock {
   margin-left: -11px;
   background: var(--seal);
 }
+.plan-box {
+  margin: 12px 0 14px;
+  padding: 12px 0 4px;
+  border-top: 0.5px solid var(--line);
+}
+.plan-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 0;
+  border-top: 0.5px solid var(--line);
+  border-bottom: 0.5px solid var(--line);
+}
+.plan-strip-label {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--t3);
+}
+.plan-strip-pills {
+  display: flex;
+  gap: 6px;
+}
 
 /* ── Advice ── */
 .best {

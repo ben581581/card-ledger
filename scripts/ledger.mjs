@@ -135,6 +135,10 @@ function helpers(data, log) {
       data.cards.push({ id: randomUUID(), bank: '', closeDay: 15, color: '#3a3a3c', ...fields });
       log(`新增卡片：${fields.name}`);
     },
+    updateCard(name, fields) {
+      const target = card(name);
+      Object.assign(target, typeof fields === 'function' ? fields(target) : fields);
+    },
   };
 }
 
@@ -161,6 +165,8 @@ function validate(data) {
     if (!Number.isInteger(card.closeDay) || card.closeDay < 1 || card.closeDay > 31)
       problems.push(`${at} 結帳日要是 1–31 的整數`);
     if (!/^#[0-9a-fA-F]{6}$/.test(card.color)) problems.push(`${at} color 要是 #RRGGBB`);
+    if (card.plan !== undefined && (typeof card.plan !== 'string' || card.plan.length > 40))
+      problems.push(`${at} plan 超過 40 字`);
   }
   for (const c of data.campaigns) {
     const owner = data.cards.find(card => card.id === c.cardId);

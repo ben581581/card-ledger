@@ -1,6 +1,7 @@
 import { type Campaign, type Card, type Entry, type Ledger, progress, range, tracksProgress } from './ledger';
 import { channelMatcher, generalScope, isOverseas, normalizeChannel, scopeApplies } from './channels';
 import { indexEntriesByCampaign } from './entry-index';
+import { effectiveCampaign } from './unicard';
 
 export type Part = {
   c: Campaign;
@@ -46,8 +47,10 @@ export function adviseCard(
   const flat: Part[] = [];
   const capped: Part[] = [];
   const extras: Campaign[] = [];
-  for (const c of data.campaigns) {
-    if (c.cardId !== card.id || !range(c, card, on).active) continue;
+  for (const raw of data.campaigns) {
+    if (raw.cardId !== card.id) continue;
+    const c = effectiveCampaign(raw, card);
+    if (!range(c, card, on).active) continue;
     const scope = generalScope(c.channels);
     const specific = !!query.trim() && scope === null && (c.channels || []).some(matches);
     if (!specific && !scopeApplies(scope, query)) continue;
