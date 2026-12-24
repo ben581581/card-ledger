@@ -237,8 +237,8 @@ export function UnicardAdvisor({
                   <div className="uni-row-main">
                     <span className="uni-row-title">
                       {meta.label}
-                      {isBest && <em className="uni-badge best">最佳</em>}
-                      {isCurrent && <em className="uni-badge now">目前</em>}
+                      {isBest && <em className="uni-badge uni-badge-best">最佳</em>}
+                      {isCurrent && <em className="uni-badge uni-badge-now">目前</em>}
                     </span>
                     <span className="uni-row-sub num">{sub}</span>
                   </div>
