@@ -13,7 +13,16 @@ require.extensions['.ts'] = (module, path) =>
   );
 
 const { advise } = require('../lib/advise.ts');
-const { applyCardPlans, effectiveCampaign, isUnicard, unicardPlan } = require('../lib/unicard.ts');
+const {
+  analyzeUnicardMonth,
+  applyCardPlans,
+  canonicalUnicardMerchant,
+  effectiveCampaign,
+  isUnicard,
+  matchUnicardMerchant,
+  unicardPlan,
+  unicardUpFee,
+} = require('../lib/unicard.ts');
 require.extensions['.ts'] = previous;
 
 const on = '2027-01-15';
@@ -156,4 +165,426 @@ test('legacy UP選｜ campaign names also obey the card plan', () => {
   );
   assert.equal(c.rate, 3);
   assert.equal(c.rateLabel, '3%・簡單選');
+});
+
+const fullHundredLedger = (entries, plan = 'simple') => ({
+  cards: [
+    {
+      id: 'uni',
+      name: 'Unicard',
+      bank: '玉山銀行',
+      closeDay: 15,
+      color: '#2563eb',
+      lookupOnly: false,
+      plan,
+    },
+    {
+      id: 'other',
+      name: 'Sports',
+      bank: '永豐',
+      closeDay: 20,
+      color: '#111111',
+    },
+  ],
+  campaigns: [
+    {
+      id: 'pay-2026',
+      cardId: 'uni',
+      name: '百大｜行動支付',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2026-12-31',
+      notes: '',
+      channels: ['LINE Pay', '街口支付', '全支付', '玉山Wallet電子支付', 'TWQR（玉山Wallet電子支付）'],
+    },
+    {
+      id: 'pay-2027',
+      cardId: 'uni',
+      name: '百大｜行動支付（2027）',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2027-01-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['LINE Pay', '全支付', '玉山Wallet電子支付'],
+    },
+    {
+      id: 'ecom',
+      cardId: 'uni',
+      name: '百大｜電商平台',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['momo購物網', 'momo APP', '蝦皮購物', '淘寶網', 'Coupang酷澎'],
+    },
+    {
+      id: 'dept',
+      cardId: 'uni',
+      name: '百大｜國內百貨',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: [
+        '新光三越百貨',
+        '新光三越台北信義新天地',
+        'skm pay',
+        '遠東SOGO',
+        '誠品生活',
+        '微風百貨',
+        '三井OUTLET',
+        'LaLaport',
+      ],
+    },
+    {
+      id: 'life-2026',
+      cardId: 'uni',
+      name: '百大｜生活採買',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2026-12-31',
+      notes: '',
+      channels: ['萬家福', '屈臣氏', '康是美', 'UNIQLO', 'NET'],
+    },
+    {
+      id: 'life-2027',
+      cardId: 'uni',
+      name: '百大｜生活採買（2027）',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2027-01-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['萬家福', '康是美', 'UNIQLO', 'NET', '美廉社'],
+    },
+    {
+      id: 'dining',
+      cardId: 'uni',
+      name: '百大｜餐飲美食',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['Uber Eats', 'foodpanda', '王品瘋Pay'],
+    },
+    {
+      id: 'trans',
+      cardId: 'uni',
+      name: '百大｜加油交通',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['台灣中油直營店', '高鐵', '台鐵', 'Uber'],
+    },
+    {
+      id: 'nobase-gas',
+      cardId: 'uni',
+      name: '百大｜台亞／福懋加油（無基本1%）',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 2,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['台亞加油站（台塑石油PAY）', '福懋加油站（台塑石油PAY）'],
+    },
+    {
+      id: 'travel',
+      cardId: 'uni',
+      name: '百大｜航空旅遊',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['日本航空', 'Agoda', 'Klook'],
+    },
+    {
+      id: 'overseas',
+      cardId: 'uni',
+      name: '百大｜國外實體',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 3,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['日本實體', '韓國實體'],
+    },
+    {
+      id: 'eu',
+      cardId: 'uni',
+      name: '百大｜英法德義實體（無基本1%）',
+      kind: 'unlimited',
+      period: 'month',
+      target: 0,
+      rate: 2,
+      start: '2026-07-01',
+      end: '2027-06-30',
+      notes: '',
+      channels: ['英國實體', '法國實體'],
+    },
+  ],
+  entries,
+});
+
+test('merchant matching distinguishes specific stores and canonicalizes branches', () => {
+  const data = fullHundredLedger([]);
+  const active = data.campaigns.filter(c => c.start <= '2027-01-15' && c.end >= '2027-01-15');
+
+  assert.equal(matchUnicardMerchant('Uber Eats 午餐', active)?.merchant, 'Uber Eats');
+  assert.equal(matchUnicardMerchant('Uber 計程車', active)?.merchant, 'Uber');
+  assert.equal(matchUnicardMerchant('日本航空 機票', active)?.merchant, '日本航空');
+  assert.equal(matchUnicardMerchant('東京拉麵', active)?.merchant, '日本實體');
+  assert.equal(matchUnicardMerchant('新光三越台北信義新天地', active)?.merchant, '新光三越');
+  assert.equal(matchUnicardMerchant('skm pay', active)?.merchant, '新光三越');
+  assert.equal(matchUnicardMerchant('Momo 買咖啡豆', active)?.merchant, 'momo');
+  assert.equal(matchUnicardMerchant('家樂福採買', active)?.merchant, '萬家福／樂家康');
+  assert.equal(matchUnicardMerchant('三井 outlet', active)?.merchant, '三井OUTLET');
+  assert.equal(matchUnicardMerchant('LaLaport', active)?.merchant, 'LaLaport');
+  assert.equal(matchUnicardMerchant('網購', active), null);
+  assert.equal(canonicalUnicardMerchant('momo電視購物'), 'momo');
+});
+
+test('moderate spend within 8 merchants recommends 任意選 and calculates UP break-even', () => {
+  const data = fullHundredLedger([
+    {
+      id: '1',
+      cardId: 'uni',
+      date: '2027-01-05',
+      amount: 5000,
+      note: '蝦皮購物',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '2',
+      cardId: 'uni',
+      date: '2027-01-10',
+      amount: 3000,
+      note: 'LINE Pay 聚餐',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '3',
+      cardId: 'uni',
+      date: '2027-01-12',
+      amount: 2000,
+      note: 'momo APP',
+      campaignIds: [],
+      reward: null,
+    },
+    // Different card & different month must be ignored.
+    {
+      id: '4',
+      cardId: 'other',
+      date: '2027-01-12',
+      amount: 90000,
+      note: '蝦皮',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '5',
+      cardId: 'uni',
+      date: '2026-12-28',
+      amount: 50000,
+      note: '蝦皮',
+      campaignIds: [],
+      reward: null,
+    },
+  ]);
+  const res = analyzeUnicardMonth(data, data.cards[0], '2027-01-25');
+  assert.equal(res.entryCount, 3);
+  assert.equal(res.hundredSpend, 10000);
+  assert.equal(res.upFee, 199);
+  assert.equal(res.bestPlan, 'pick');
+  assert.equal(res.plans.simple.netBonus, 200);
+  assert.equal(res.plans.pick.netBonus, 250);
+  assert.equal(res.plans.up.netBonus, 151); // 350 - 199
+  assert.equal(res.gainOverCurrent, 50);
+  assert.equal(res.upBreakEvenExtra, 9901);
+});
+
+test('high spend or waived UP fee recommends UP選, respecting 1,000 vs 5,000 cap', () => {
+  const data = fullHundredLedger([
+    {
+      id: '1',
+      cardId: 'uni',
+      date: '2027-01-05',
+      amount: 45000,
+      note: '蝦皮',
+      campaignIds: [],
+      reward: null,
+    },
+  ]);
+  const paid = analyzeUnicardMonth(data, data.cards[0], '2027-01-20');
+  assert.equal(paid.bestPlan, 'up');
+  assert.equal(paid.plans.pick.bonus, 1000);
+  assert.equal(paid.plans.pick.capped, true);
+  assert.equal(paid.plans.up.netBonus, 1376); // 1575 - 199
+  assert.equal(paid.upBreakEvenExtra, null);
+
+  const small = fullHundredLedger([
+    { id: '1', cardId: 'uni', date: '2027-01-05', amount: 1000, note: '蝦皮', campaignIds: [], reward: null },
+  ]);
+  const waived = analyzeUnicardMonth(small, small.cards[0], '2027-01-20', { upFeeWaived: true });
+  assert.equal(waived.bestPlan, 'up');
+  assert.equal(waived.plans.up.fee, 0);
+  assert.equal(waived.plans.up.netBonus, 35);
+});
+
+test('spread across >8 merchants drops 9th+ for 任意選 and prefers 簡單選 on tie', () => {
+  const names = [
+    '蝦皮',
+    'momo',
+    'LINE Pay',
+    '全支付',
+    'Uber Eats',
+    'foodpanda',
+    '高鐵',
+    '台鐵',
+    '康是美',
+    'UNIQLO',
+  ];
+  const entries = names.map((note, i) => ({
+    id: String(i),
+    cardId: 'uni',
+    date: '2027-01-15',
+    amount: 500,
+    note,
+    campaignIds: [],
+    reward: null,
+  }));
+  const data = fullHundredLedger(entries);
+  const res = analyzeUnicardMonth(data, data.cards[0], '2027-01-20');
+  // 10 merchants * 500 = 5,000 -> simple = 100, pick (top 8 = 4,000) = 100 -> tie prefers simple!
+  assert.equal(res.merchants.length, 10);
+  assert.equal(res.merchants.filter(m => m.picked).length, 8);
+  assert.equal(res.plans.simple.netBonus, 100);
+  assert.equal(res.plans.pick.netBonus, 100);
+  assert.equal(res.bestPlan, 'simple');
+});
+
+test('2026 vs 2027 merchant changes and fee difference apply automatically by entry date', () => {
+  assert.equal(unicardUpFee('2026-12'), 149);
+  assert.equal(unicardUpFee('2027-01'), 199);
+
+  const entries = [
+    {
+      id: '1',
+      cardId: 'uni',
+      date: '2026-12-10',
+      amount: 2000,
+      note: '屈臣氏',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '2',
+      cardId: 'uni',
+      date: '2026-12-12',
+      amount: 2000,
+      note: '街口支付',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '3',
+      cardId: 'uni',
+      date: '2027-01-10',
+      amount: 2000,
+      note: '屈臣氏',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '4',
+      cardId: 'uni',
+      date: '2027-01-12',
+      amount: 2000,
+      note: '街口支付',
+      campaignIds: [],
+      reward: null,
+    },
+  ];
+  const data = fullHundredLedger(entries);
+
+  const dec = analyzeUnicardMonth(data, data.cards[0], '2026-12-24');
+  assert.equal(dec.upFee, 149);
+  assert.equal(dec.hundredSpend, 4000);
+  assert.equal(dec.unmatchedEntries.length, 0);
+
+  const jan = analyzeUnicardMonth(data, data.cards[0], '2027-01-24');
+  assert.equal(jan.upFee, 199);
+  assert.equal(jan.hundredSpend, 0);
+  assert.equal(jan.unmatchedEntries.length, 2);
+});
+
+test('no-base categories (台亞 / 法國實體) earn bonus without the 1% general base', () => {
+  const data = fullHundredLedger([
+    {
+      id: '1',
+      cardId: 'uni',
+      date: '2027-01-10',
+      amount: 1000,
+      note: '台亞加油',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '2',
+      cardId: 'uni',
+      date: '2027-01-11',
+      amount: 2000,
+      note: '巴黎藥妝',
+      campaignIds: [],
+      reward: null,
+    },
+    {
+      id: '3',
+      cardId: 'uni',
+      date: '2027-01-12',
+      amount: 1000,
+      note: '一般雜支',
+      campaignIds: [],
+      reward: null,
+    },
+  ]);
+  const res = analyzeUnicardMonth(data, data.cards[0], '2027-01-20');
+  assert.equal(res.hundredSpend, 3000);
+  assert.equal(res.unmatchedSpend, 1000);
+  // Only the NT$ 1,000 general entry earns the 1% base = 10 pts.
+  assert.equal(res.basePoints, 10);
+  assert.equal(res.plans.pick.bonus, 75);
+  assert.equal(res.plans.pick.netTotal, 85);
 });

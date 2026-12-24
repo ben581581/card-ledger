@@ -4,8 +4,16 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import type { Card, Entry, Ledger } from '../../lib/ledger';
 import { type Row, type Status, resetsOn, trackedRows } from '../../lib/insights';
 import { indexEntriesByCampaign } from '../../lib/entry-index';
+import {
+  type UnicardPlan,
+  analyzeUnicardMonth,
+  isUnicard,
+  unicardPlan,
+  unicardPlanMeta,
+} from '../../lib/unicard';
 import { CardArt } from '../ui/card-art';
 import { Meter } from '../ui/meter';
+import { UnicardAdvisor } from '../ui/unicard-advisor';
 import { daysText, money, periodNames, rangeText, shortDate, statusLabel, whole } from '../format';
 
 export const ALL = 'all';
@@ -28,6 +36,8 @@ type Props = {
   onAddCampaign: (cardId?: string) => void;
   onAddCard: () => void;
   onHistory: () => void;
+  busy?: boolean;
+  onPlan?: (cardId: string, plan: UnicardPlan) => void;
   /** The card centred in the picker, so the 記 button can start from it. */
   onPick?: (cardId: string) => void;
 };
@@ -48,6 +58,8 @@ export function HomeView({
   onAddCampaign,
   onAddCard,
   onHistory,
+  busy = false,
+  onPlan,
   onPick,
 }: Props) {
   const index = useMemo(() => indexEntriesByCampaign(data.entries), [data.entries]);
@@ -197,6 +209,16 @@ export function HomeView({
             <div className="pay-rail" ref={rail} aria-label="選擇卡片">
               {stack.map(({ card, rows }, i) => {
                 const lead = rows[0];
+                const uniTag =
+                  !lead && isUnicard(card)
+                    ? (() => {
+                        const a = analyzeUnicardMonth(data, card, on);
+                        const activeMeta = unicardPlanMeta(unicardPlan(card));
+                        const bestMeta = unicardPlanMeta(a.bestPlan);
+                        const suggest = a.entryCount > 0 && a.bestPlan !== a.currentPlan;
+                        return { suggest, label: suggest ? bestMeta.label : activeMeta.label };
+                      })()
+                    : null;
                 return (
                   <button
                     key={card.id}
@@ -218,6 +240,12 @@ export function HomeView({
                             <small>{lead.c.kind === 'reward' ? '還能刷' : '還差'}</small>
                           </>
                         )}
+                      </span>
+                    )}
+                    {uniTag && (
+                      <span className={`stack-tag${uniTag.suggest ? ' s-near' : ''}`}>
+                        <small>{uniTag.suggest ? '建議' : '方案'}</small>
+                        <b className="uni-stack-label">{uniTag.label}</b>
                       </span>
                     )}
                   </button>
@@ -247,9 +275,21 @@ export function HomeView({
                   <Plus size={16} strokeWidth={1.8} />
                 </button>
               </header>
+              {isUnicard(selected.card) && (
+                <UnicardAdvisor
+                  card={selected.card}
+                  data={data}
+                  on={on}
+                  today={today}
+                  busy={busy}
+                  onPlan={onPlan ? plan => onPlan(selected.card.id, plan) : undefined}
+                  onEditEntry={onEntry}
+                  onRecord={() => onRecord(selected.card.id)}
+                />
+              )}
               {selected.rows.length ? (
                 selected.rows.map(r => <CapRow key={r.c.id} row={r} onOpen={() => onOpen(r.c.id)} />)
-              ) : (
+              ) : isUnicard(selected.card) ? null : (
                 <p className="caption" style={{ margin: '6px 0 12px' }}>
                   這個月沒有進行中的活動。
                   <button className="link" onClick={() => onAddCampaign(selected.card.id)}>

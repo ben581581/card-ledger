@@ -12,6 +12,7 @@ import { CardArt } from '../ui/card-art';
 import { Meter } from '../ui/meter';
 import { Num } from '../ui/num';
 import { UnicardPlanSwitch } from '../ui/unicard-plan';
+import { UnicardAdvisor } from '../ui/unicard-advisor';
 import { money, periodNames, rangeText, shortDate, shortRate, statusLabel, whole } from '../format';
 
 function EntryList({
@@ -357,6 +358,7 @@ export function CardDetail({
   card,
   data,
   today,
+  on,
   busy = false,
   onEntry,
   onEdit,
@@ -368,6 +370,7 @@ export function CardDetail({
   card: Card;
   data: Ledger;
   today: string;
+  on?: string;
   busy?: boolean;
   onEntry: () => void;
   onEdit: () => void;
@@ -396,6 +399,18 @@ export function CardDetail({
         </p>
       </div>
       {isUnicard(card) && onPlan && <UnicardPlanSwitch card={card} disabled={busy} onChange={onPlan} />}
+      {isUnicard(card) && !card.lookupOnly && (
+        <UnicardAdvisor
+          card={card}
+          data={data}
+          on={on || today}
+          today={today}
+          busy={busy}
+          onPlan={onPlan}
+          onEditEntry={onEditEntry}
+          onRecord={onEntry}
+        />
+      )}
       <div
         className="btn-row"
         style={{ marginTop: 6, gridTemplateColumns: card.lookupOnly ? '1fr' : undefined }}

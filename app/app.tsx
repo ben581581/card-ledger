@@ -419,6 +419,8 @@ export default function App() {
                 onAddCampaign={cardId => edit({ type: 'campaign', cardId })}
                 onAddCard={() => edit({ type: 'card' })}
                 onHistory={() => setDetail({ kind: 'history' })}
+                busy={saving}
+                onPlan={(cardId, plan) => void setCardPlan(cardId, plan)}
               />
             </div>
             {seen.has('offers') && (
@@ -661,6 +663,7 @@ function DetailSheet({
               card={card}
               data={data}
               today={now}
+              on={on}
               busy={busy}
               onEntry={() => onRecord({ cardId: card.id })}
               onEdit={() => onEdit({ type: 'card', value: rawCard(card.id) || card })}
