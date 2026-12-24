@@ -1,7 +1,13 @@
 import { type Campaign, type Card, type Entry, type Ledger, progress, range, tracksProgress } from './ledger';
 import { channelMatcher, generalScope, isOverseas, normalizeChannel, scopeApplies } from './channels';
 import { indexEntriesByCampaign } from './entry-index';
-import { effectiveCampaign } from './unicard';
+import {
+  effectiveCampaign,
+  isUnicard,
+  isUnicardHundredCampaign,
+  unicardCapProgress,
+  unicardLacksGeneralBase,
+} from './unicard';
 
 export type Part = {
   c: Campaign;
@@ -37,7 +43,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
  */
 export function adviseCard(
   card: Card,
-  data: Pick<Ledger, 'campaigns'>,
+  data: Pick<Ledger, 'campaigns'> & { entries?: Entry[] },
   query: string,
   amount: number | null,
   on: string,
@@ -47,6 +53,7 @@ export function adviseCard(
   const flat: Part[] = [];
   const capped: Part[] = [];
   const extras: Campaign[] = [];
+  let unicardMatch: { c: Campaign; noBase: boolean; specific: boolean } | null = null;
   for (const raw of data.campaigns) {
     if (raw.cardId !== card.id) continue;
     const c = effectiveCampaign(raw, card);
@@ -57,6 +64,13 @@ export function adviseCard(
     const unverifiable = card.lookupOnly && c.kind === 'reward' && c.registration?.type === 'required';
     if (c.kind === 'spend' || c.queryOnly || c.rate <= 0 || unverifiable) {
       if (specific) extras.push(c);
+      continue;
+    }
+    if (isUnicard(card) && isUnicardHundredCampaign(raw)) {
+      const noBase = unicardLacksGeneralBase(raw.name);
+      if (!unicardMatch || (unicardMatch.noBase && !noBase) || (specific && !unicardMatch.specific)) {
+        unicardMatch = { c, noBase, specific };
+      }
       continue;
     }
     if (c.kind === 'unlimited') {
@@ -81,6 +95,35 @@ export function adviseCard(
       full: remaining <= 0,
       specific,
     });
+  }
+  if (unicardMatch) {
+    const cap = unicardCapProgress({ campaigns: data.campaigns, entries: data.entries || [] }, card, on);
+    const remaining = card.lookupOnly ? cap.cap : cap.remaining;
+    const room = card.lookupOnly ? cap.spendLimit : cap.spendRemaining;
+    const bonusFull = remaining <= 0;
+    capped.push({
+      c: { ...unicardMatch.c, target: cap.cap },
+      rate: cap.bonusRate,
+      room,
+      gain: amount === null ? null : Math.min((amount * cap.bonusRate) / 100, remaining),
+      full: bonusFull,
+      specific: unicardMatch.specific,
+    });
+    if (!unicardMatch.noBase) {
+      flat.push({
+        c: {
+          ...unicardMatch.c,
+          name: bonusFull ? `${unicardMatch.c.name}（加碼已滿）` : unicardMatch.c.name,
+          rate: 1,
+          rateLabel: '',
+        },
+        rate: 1,
+        room: null,
+        gain: amount === null ? null : (amount * 1) / 100,
+        full: false,
+        specific: false,
+      });
+    }
   }
   const best = flat.reduce<Part | null>(
     (top, part) =>
@@ -122,14 +165,17 @@ export function adviceState(a: Advice): AdviceState {
   return a.parts.every(part => part.full) ? 'spent' : 'live';
 }
 
-/** What one purchase earns on a card: its everyday rate, plus the capped offers it counts towards. */
+/** What one purchase earns on a card: its everyday/plan rate, plus the capped offers it counts towards. */
 export function purchaseGain(advice: Advice | null, effects: Impact[], amount: number) {
-  const everyday = advice?.parts.find(part => part.c.kind === 'unlimited');
+  const effectIds = new Set(effects.map(e => e.c.id));
+  const fromAdvice = (advice?.parts || [])
+    .filter(part => part.c.kind === 'unlimited' && !effectIds.has(part.c.id))
+    .reduce((sum, part) => sum + (part.gain ?? (part.full ? 0 : (amount * part.rate) / 100)), 0);
   const capped = effects.reduce(
     (sum, e) => sum + (e.c.kind === 'reward' ? ((amount - e.lost) * e.c.rate) / 100 : 0),
     0,
   );
-  return round((everyday ? (amount * everyday.rate) / 100 : 0) + capped);
+  return round(fromAdvice + capped);
 }
 
 /** Cards ranked by what this purchase would actually earn right now. */

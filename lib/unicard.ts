@@ -1,4 +1,4 @@
-import { type Campaign, type Card, type Entry, type Ledger, range } from './ledger';
+import { type Campaign, type Card, type Entry, type Ledger, addDays, daysBetween, range } from './ledger';
 import { normalizeChannel } from './channels';
 
 export type UnicardPlan = 'simple' | 'pick' | 'up';
@@ -71,7 +71,8 @@ export function unicardUpFee(month: string, waived = false): number {
 }
 
 /** 台亞／福懋加油 and 英法德義實體 do not earn the 1% general base; they only receive the 百大 bonus. */
-const lacksGeneralBase = (name: string) => /台亞|福懋|英法德義/.test(name);
+export const unicardLacksGeneralBase = (name: string) => /台亞|福懋|英法德義/.test(name);
+const lacksGeneralBase = unicardLacksGeneralBase;
 
 const REGISTRATION_LABEL: Record<UnicardPlan, string> = {
   simple: '簡單選免月費・月加碼限1,000',
@@ -496,4 +497,91 @@ export function analyzeUnicardMonth(
     upFee,
     upBreakEvenExtra,
   };
+}
+
+export type UnicardCapStatus = {
+  plan: UnicardPlan;
+  label: string;
+  bonusRate: number;
+  totalRate: number;
+  cap: number;
+  start: string;
+  end: string;
+  resetsOn: string;
+  spend: number;
+  value: number;
+  earned: number;
+  remaining: number;
+  over: number;
+  percent: number;
+  spendLimit: number;
+  spendRemaining: number;
+  status: 'open' | 'near' | 'full';
+  days: number;
+};
+
+/**
+ * Shared monthly 百大 bonus cap status for Unicard under its active plan:
+ * - 簡單選: 2% bonus (3% total), cap 1,000 pts (~NT$ 50,000)
+ * - 任意選: 2.5% bonus (3.5% total), cap 1,000 pts (~NT$ 40,000 across top 8 merchants)
+ * - UP選: 3.5% bonus (4.5% total), cap 5,000 pts (~NT$ 142,857)
+ */
+export function unicardCapProgress(
+  data: Pick<Ledger, 'campaigns' | 'entries'>,
+  card: Card,
+  on: string,
+  excludeEntryId?: string,
+): UnicardCapStatus {
+  const [y, m] = on.split('-').map(Number);
+  const start = `${y}-${String(m).padStart(2, '0')}-01`;
+  const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const resetsOn = addDays(end, 1);
+  const days = Math.max(0, daysBetween(on, end) + 1);
+
+  const filtered = excludeEntryId
+    ? { campaigns: data.campaigns, entries: data.entries.filter(e => e.id !== excludeEntryId) }
+    : data;
+  const analysis = analyzeUnicardMonth(filtered, card, on);
+  const plan = analysis.currentPlan;
+  const meta = unicardPlanMeta(plan);
+  const res = analysis.plans[plan];
+
+  const remaining = round1(Math.max(0, res.cap - res.bonus));
+  const over =
+    res.bonusUncapped > res.cap ? Math.floor(((res.bonusUncapped - res.cap) / meta.bonus) * 100) : 0;
+  const percent = res.cap > 0 ? Math.min(100, Math.max(0, (res.bonusUncapped / res.cap) * 100)) : 0;
+  const spendLimit = Math.floor((res.cap / meta.bonus) * 100);
+  const spendRemaining = res.capped ? 0 : Math.floor(((res.cap - res.bonus) / meta.bonus) * 100);
+  const status: UnicardCapStatus['status'] = remaining <= 0 ? 'full' : percent >= 80 ? 'near' : 'open';
+
+  return {
+    plan,
+    label: meta.label,
+    bonusRate: meta.bonus,
+    totalRate: meta.total,
+    cap: res.cap,
+    start,
+    end,
+    resetsOn,
+    spend: res.eligibleSpend,
+    value: res.bonusUncapped,
+    earned: res.bonus,
+    remaining,
+    over,
+    percent,
+    spendLimit,
+    spendRemaining,
+    status,
+    days,
+  };
+}
+
+export function unicardActiveHundredCampaigns(
+  data: Pick<Ledger, 'campaigns'>,
+  card: Card,
+  on: string,
+): Campaign[] {
+  return data.campaigns.filter(
+    c => c.cardId === card.id && isUnicardHundredCampaign(c) && range(c, card, on).active,
+  );
 }

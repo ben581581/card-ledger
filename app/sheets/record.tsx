@@ -12,6 +12,12 @@ import {
 } from '../../lib/ledger';
 import { adviseCard, impact, purchaseGain, suggestCampaigns } from '../../lib/advise';
 import { indexEntriesByCampaign } from '../../lib/entry-index';
+import {
+  isUnicard,
+  matchUnicardMerchant,
+  unicardActiveHundredCampaigns,
+  unicardCapProgress,
+} from '../../lib/unicard';
 import { CardArt } from '../ui/card-art';
 import { Meter } from '../ui/meter';
 import { Sheet } from '../ui/sheet';
@@ -131,6 +137,27 @@ export function RecordSheet({
         )
       : null;
   const lost = Math.max(0, ...effects.map(e => e.lost));
+  const uniCap = useMemo(
+    () => (card && isUnicard(card) ? unicardCapProgress(data, card, date || today(), saved?.id) : null),
+    [card, data, date, saved?.id],
+  );
+  const uniMatch = useMemo(
+    () =>
+      card && isUnicard(card) && note.trim()
+        ? matchUnicardMerchant(note, unicardActiveHundredCampaigns(data, card, date || today()))
+        : null,
+    [card, data, note, date],
+  );
+  const uniOver = uniCap && uniMatch && amount ? Math.max(0, amount - uniCap.spendRemaining) : 0;
+  const uniBonusAdd =
+    uniCap && uniMatch && amount
+      ? Math.round(Math.min((amount * uniCap.bonusRate) / 100, uniCap.remaining) * 100) / 100
+      : 0;
+  const uniAfterPercent =
+    uniCap && uniMatch && amount && uniCap.cap > 0
+      ? Math.min(100, ((uniCap.value + (amount * uniCap.bonusRate) / 100) / uniCap.cap) * 100)
+      : undefined;
+  const totalLost = Math.max(lost, uniOver);
   // Same total the card row shows: the everyday rate plus each capped offer this purchase counts towards.
   const gain = amount
     ? purchaseGain(ranked.find(item => item.card.id === cardId)?.advice ?? null, effects, amount)
@@ -286,14 +313,48 @@ export function RecordSheet({
         {!data.cards.some(c => c.id === cardId) && <p className="inline-error">原卡片已刪除，請重新選擇。</p>}
 
         {amount && card && (
-          <div className={`hint${lost > 0 ? ' warn' : gain > 0 ? ' good' : ''}`} style={{ marginTop: 10 }}>
+          <div
+            className={`hint${totalLost > 0 ? ' warn' : gain > 0 ? ' good' : ''}`}
+            style={{ marginTop: 10 }}
+          >
             <span className="num">
               {lost > 0
                 ? `這筆有 NT$ ${whole(lost)} 超過上限，拿不到回饋`
-                : gain > 0
-                  ? `預估回饋 NT$ ${money(gain)}`
-                  : '這筆沒有計入回饋活動'}
+                : uniOver > 0
+                  ? `這筆有 NT$ ${whole(uniOver)} 超過百大加碼上限（僅享基本 1%），預估回饋 NT$ ${money(gain)}`
+                  : gain > 0
+                    ? `預估回饋 NT$ ${money(gain)}`
+                    : '這筆沒有計入回饋活動'}
             </span>
+          </div>
+        )}
+
+        {uniCap && (
+          <div className="uni-record-cap" aria-label="Unicard 百大月加碼額度預覽">
+            <div className="uni-record-top">
+              <div className="cell-main">
+                <span className="cell-title">
+                  百大特店加碼（{uniCap.label}）
+                  {uniMatch && <em className="uni-record-tag">{uniMatch.merchant}</em>}
+                </span>
+                <span className="cell-sub num">
+                  加碼 {uniCap.bonusRate}% · 本月已領 {money(uniCap.earned)} / {money(uniCap.cap)} 點
+                </span>
+                <span className="cell-sub num">
+                  {uniMatch && amount
+                    ? uniCap.spendRemaining - amount <= 0
+                      ? '這筆後百大加碼已滿'
+                      : `這筆後還能刷 ${whole(uniCap.spendRemaining - amount)}`
+                    : uniCap.status === 'full'
+                      ? '本月百大加碼已領滿'
+                      : `本月還能刷 ${whole(uniCap.spendRemaining)}`}
+                </span>
+              </div>
+              {uniBonusAdd > 0 && <span className="check-gain num">+{money(uniBonusAdd)}</span>}
+            </div>
+            <div className="preview">
+              <Meter value={uniCap.percent} after={uniAfterPercent} done={uniCap.status === 'full'} />
+            </div>
           </div>
         )}
 

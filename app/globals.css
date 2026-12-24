@@ -916,7 +916,7 @@ html[data-sheets] .dock {
   transition: opacity 0.15s;
 }
 .ledger .cap + .cap,
-.ledger .uni + .cap {
+.ledger .uni-wrap + .cap {
   border-top: 0.5px solid var(--line);
 }
 .cap:active,
@@ -1485,7 +1485,32 @@ html[data-sheets] .dock {
   gap: 6px;
 }
 
-/* ── Unicard monthly optimizer ── */
+/* ── Unicard monthly cap & optimizer ── */
+.uni-cap {
+  cursor: default;
+}
+.uni-cap:hover,
+.uni-cap:active {
+  opacity: 1 !important;
+}
+.uni-record-cap {
+  margin-top: 12px;
+  padding: 12px 0 8px;
+  border-top: 0.5px solid var(--line2);
+  border-bottom: 0.5px solid var(--line);
+}
+.uni-record-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.uni-record-tag {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--seal-text);
+}
 .uni {
   padding: 12px 0 8px;
   border-top: 0.5px solid var(--line);

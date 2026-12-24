@@ -12,7 +12,7 @@ require.extensions['.ts'] = (module, path) =>
     path,
   );
 
-const { advise } = require('../lib/advise.ts');
+const { advise, purchaseGain } = require('../lib/advise.ts');
 const {
   analyzeUnicardMonth,
   applyCardPlans,
@@ -20,6 +20,7 @@ const {
   effectiveCampaign,
   isUnicard,
   matchUnicardMerchant,
+  unicardCapProgress,
   unicardPlan,
   unicardUpFee,
 } = require('../lib/unicard.ts');
@@ -587,4 +588,120 @@ test('no-base categories (台亞 / 法國實體) earn bonus without the 1% gener
   assert.equal(res.basePoints, 10);
   assert.equal(res.plans.pick.bonus, 75);
   assert.equal(res.plans.pick.netTotal, 85);
+});
+
+test('unicardCapProgress tracks shared monthly cap room by active plan even at zero spend', () => {
+  const emptySimple = fullHundredLedger([], 'simple');
+  const s = unicardCapProgress(emptySimple, emptySimple.cards[0], '2027-01-10');
+  assert.equal(s.cap, 1000);
+  assert.equal(s.spendLimit, 50000);
+  assert.equal(s.spendRemaining, 50000);
+  assert.equal(s.percent, 0);
+  assert.equal(s.status, 'open');
+
+  const emptyPick = fullHundredLedger([], 'pick');
+  const p = unicardCapProgress(emptyPick, emptyPick.cards[0], '2027-01-10');
+  assert.equal(p.cap, 1000);
+  assert.equal(p.spendLimit, 40000);
+  assert.equal(p.spendRemaining, 40000);
+
+  const emptyUp = fullHundredLedger([], 'up');
+  const u = unicardCapProgress(emptyUp, emptyUp.cards[0], '2027-01-10');
+  assert.equal(u.cap, 5000);
+  assert.equal(u.spendLimit, 142857);
+  assert.equal(u.spendRemaining, 142857);
+
+  // Near cap (85%) and full cap (110%)
+  const nearLedger = fullHundredLedger(
+    [
+      {
+        id: '1',
+        cardId: 'uni',
+        date: '2027-01-05',
+        amount: 34000,
+        note: '蝦皮',
+        campaignIds: [],
+        reward: null,
+      },
+    ],
+    'pick',
+  );
+  const near = unicardCapProgress(nearLedger, nearLedger.cards[0], '2027-01-10');
+  assert.equal(near.earned, 850);
+  assert.equal(near.remaining, 150);
+  assert.equal(near.spendRemaining, 6000);
+  assert.equal(near.percent, 85);
+  assert.equal(near.status, 'near');
+  // Excluding the edited entry restores full room.
+  const excluded = unicardCapProgress(nearLedger, nearLedger.cards[0], '2027-01-10', '1');
+  assert.equal(excluded.spendRemaining, 40000);
+
+  const fullLedger = fullHundredLedger(
+    [
+      {
+        id: '1',
+        cardId: 'uni',
+        date: '2027-01-05',
+        amount: 44000,
+        note: '蝦皮',
+        campaignIds: [],
+        reward: null,
+      },
+    ],
+    'pick',
+  );
+  const full = unicardCapProgress(fullLedger, fullLedger.cards[0], '2027-01-10');
+  assert.equal(full.earned, 1000);
+  assert.equal(full.remaining, 0);
+  assert.equal(full.spendRemaining, 0);
+  assert.equal(full.over, 4000);
+  assert.equal(full.status, 'full');
+});
+
+test('advise enforces Unicard monthly bonus cap and drops to 1% general base once full', () => {
+  // Partial cap remaining: 34,000 already spent under 任意選 -> 6,000 room (150 bonus pts left).
+  const data = fullHundredLedger(
+    [
+      {
+        id: '1',
+        cardId: 'uni',
+        date: '2027-01-05',
+        amount: 34000,
+        note: '蝦皮',
+        campaignIds: [],
+        reward: null,
+      },
+    ],
+    'pick',
+  );
+  const [advice] = advise(data, 'momo', 10000, '2027-01-15');
+  assert.equal(advice.room, 6000);
+  // 10,000 * 1% base (100) + min(10,000 * 2.5%, 150) = 250.
+  assert.equal(advice.gain, 250);
+  assert.equal(advice.rate, 2.5);
+  assert.equal(purchaseGain(advice, [], 10000), 250);
+
+  // Completely full cap: 40,000 spent under 任意選 -> bonus 0, falls back to 1% base on standard 百大.
+  const cappedData = fullHundredLedger(
+    [
+      {
+        id: '1',
+        cardId: 'uni',
+        date: '2027-01-05',
+        amount: 40000,
+        note: '蝦皮',
+        campaignIds: [],
+        reward: null,
+      },
+    ],
+    'pick',
+  );
+  const [cappedStd] = advise(cappedData, 'momo', 1000, '2027-01-15');
+  assert.equal(cappedStd.gain, 10);
+  assert.equal(cappedStd.rate, 1);
+
+  // No-base category (法國實體) drops to 0% when cap is full.
+  const [cappedEu] = advise(cappedData, '法國實體', 1000, '2027-01-15');
+  assert.equal(cappedEu.gain, 0);
+  assert.equal(cappedEu.rate, 0);
 });

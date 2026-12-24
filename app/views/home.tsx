@@ -4,13 +4,7 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import type { Card, Entry, Ledger } from '../../lib/ledger';
 import { type Row, type Status, resetsOn, trackedRows } from '../../lib/insights';
 import { indexEntriesByCampaign } from '../../lib/entry-index';
-import {
-  type UnicardPlan,
-  analyzeUnicardMonth,
-  isUnicard,
-  unicardPlan,
-  unicardPlanMeta,
-} from '../../lib/unicard';
+import { type UnicardPlan, isUnicard, unicardCapProgress } from '../../lib/unicard';
 import { CardArt } from '../ui/card-art';
 import { Meter } from '../ui/meter';
 import { UnicardAdvisor } from '../ui/unicard-advisor';
@@ -209,16 +203,9 @@ export function HomeView({
             <div className="pay-rail" ref={rail} aria-label="選擇卡片">
               {stack.map(({ card, rows }, i) => {
                 const lead = rows[0];
-                const uniTag =
-                  !lead && isUnicard(card)
-                    ? (() => {
-                        const a = analyzeUnicardMonth(data, card, on);
-                        const activeMeta = unicardPlanMeta(unicardPlan(card));
-                        const bestMeta = unicardPlanMeta(a.bestPlan);
-                        const suggest = a.entryCount > 0 && a.bestPlan !== a.currentPlan;
-                        return { suggest, label: suggest ? bestMeta.label : activeMeta.label };
-                      })()
-                    : null;
+                const uniCap = isUnicard(card) ? unicardCapProgress(data, card, on) : null;
+                const preferUniCap =
+                  !!uniCap && (!lead || (lead.status !== 'near' && lead.status !== 'full'));
                 return (
                   <button
                     key={card.id}
@@ -228,25 +215,32 @@ export function HomeView({
                     onClick={() => (i === at ? onCard(card.id) : jump(i))}
                   >
                     <CardArt card={card} eager />
-                    {lead && (
-                      <span className={`stack-tag s-${lead.status}`}>
-                        {lead.status === 'full' ? (
-                          <em>{lead.c.kind === 'reward' ? '滿' : '達'}</em>
+                    {preferUniCap && uniCap ? (
+                      <span className={`stack-tag s-${uniCap.status}`}>
+                        {uniCap.status === 'full' ? (
+                          <em>滿</em>
                         ) : (
                           <>
-                            <b className="num">
-                              {lead.p.spendRemaining === null ? '—' : whole(lead.p.spendRemaining)}
-                            </b>
-                            <small>{lead.c.kind === 'reward' ? '還能刷' : '還差'}</small>
+                            <b className="num">{whole(uniCap.spendRemaining)}</b>
+                            <small>還能刷</small>
                           </>
                         )}
                       </span>
-                    )}
-                    {uniTag && (
-                      <span className={`stack-tag${uniTag.suggest ? ' s-near' : ''}`}>
-                        <small>{uniTag.suggest ? '建議' : '方案'}</small>
-                        <b className="uni-stack-label">{uniTag.label}</b>
-                      </span>
+                    ) : (
+                      lead && (
+                        <span className={`stack-tag s-${lead.status}`}>
+                          {lead.status === 'full' ? (
+                            <em>{lead.c.kind === 'reward' ? '滿' : '達'}</em>
+                          ) : (
+                            <>
+                              <b className="num">
+                                {lead.p.spendRemaining === null ? '—' : whole(lead.p.spendRemaining)}
+                              </b>
+                              <small>{lead.c.kind === 'reward' ? '還能刷' : '還差'}</small>
+                            </>
+                          )}
+                        </span>
+                      )
                     )}
                   </button>
                 );

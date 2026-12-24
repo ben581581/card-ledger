@@ -6,7 +6,15 @@ import { progress, tracksProgress } from '../../lib/ledger';
 import { channelMatches } from '../../lib/channels';
 import { displayPeriod } from '../../lib/display-period';
 import { type Row, offerActive, pace, rateText, resetsOn } from '../../lib/insights';
-import { type UnicardPlan, isUnicard, isUnicardHundredCampaign } from '../../lib/unicard';
+import {
+  type UnicardPlan,
+  isUnicard,
+  isUnicardHundredCampaign,
+  unicardCapProgress,
+  unicardLacksGeneralBase,
+  unicardPlan,
+  unicardPlanMeta,
+} from '../../lib/unicard';
 import { RegistrationNotice } from '../registration-notice';
 import { CardArt } from '../ui/card-art';
 import { Meter } from '../ui/meter';
@@ -284,22 +292,35 @@ export function OfferDetail({
       ),
     [c, card, data.entries, today],
   );
+  const isUniHundred = isUnicard(card) && isUnicardHundredCampaign(c);
+  const uniCap = useMemo(
+    () => (isUniHundred ? unicardCapProgress(data, card, today) : null),
+    [isUniHundred, data, card, today],
+  );
   const tracked = !card.lookupOnly && tracksProgress(c);
   const capacity = !p.active
     ? '非活動期間'
-    : !tracked
-      ? c.kind === 'unlimited' && !c.queryOnly && !card.lookupOnly
-        ? '回饋無上限'
-        : '僅查詢 · 依官方條件'
-      : c.kind === 'spend'
-        ? p.remaining === 0
-          ? '已達標'
-          : `滿額還差 NT$ ${whole(p.spendRemaining ?? 0)}`
-        : p.remaining === 0
-          ? '本期已用滿'
-          : p.spendRemaining === null
-            ? '未設定回饋率'
-            : `還能刷 NT$ ${whole(p.spendRemaining)}`;
+    : isUniHundred && uniCap
+      ? card.lookupOnly
+        ? `月加碼上限 ${money(uniCap.cap)} 點（約刷 NT$ ${whole(uniCap.spendLimit)}）`
+        : uniCap.status === 'full'
+          ? unicardLacksGeneralBase(c.name)
+            ? '本月百大加碼已用滿'
+            : '百大加碼已用滿（剩基本 1%）'
+          : `百大還能刷 NT$ ${whole(uniCap.spendRemaining)}`
+      : !tracked
+        ? c.kind === 'unlimited' && !c.queryOnly && !card.lookupOnly
+          ? '回饋無上限'
+          : '僅查詢 · 依官方條件'
+        : c.kind === 'spend'
+          ? p.remaining === 0
+            ? '已達標'
+            : `滿額還差 NT$ ${whole(p.spendRemaining ?? 0)}`
+          : p.remaining === 0
+            ? '本期已用滿'
+            : p.spendRemaining === null
+              ? '未設定回饋率'
+              : `還能刷 NT$ ${whole(p.spendRemaining)}`;
   return (
     <>
       <div className="card-hero">
@@ -313,8 +334,22 @@ export function OfferDetail({
           {capacity}
         </div>
       </div>
-      {isUnicard(card) && isUnicardHundredCampaign(c) && onPlan && (
-        <UnicardPlanSwitch card={card} disabled={busy} onChange={onPlan} />
+      {isUniHundred && onPlan && <UnicardPlanSwitch card={card} disabled={busy} onChange={onPlan} />}
+      {isUniHundred && uniCap && !card.lookupOnly && p.active && (
+        <div className="detail-meter" style={{ marginTop: 8 }}>
+          <Meter value={uniCap.percent} done={uniCap.status === 'full'} />
+          <div className="detail-used num">
+            <span>本月百大已刷 NT$ {money(uniCap.spend)}</span>
+            <span>
+              加碼 <b>{money(uniCap.earned)}</b> / {money(uniCap.cap)} 點
+            </span>
+          </div>
+          {uniCap.status === 'full' && (
+            <div className="hint warn">
+              <span>本月百大加碼上限已領滿，{shortDate(uniCap.resetsOn)} 重新計算。</span>
+            </div>
+          )}
+        </div>
       )}
       {c.registration && (
         <div style={{ marginTop: 6 }}>
@@ -444,12 +479,13 @@ export function CardDetail({
                 <div className="cell-main">
                   <span className="cell-title">{c.name}</span>
                   <span className="cell-sub clip">
-                    {c.kind === 'unlimited' || c.queryOnly || card.lookupOnly
-                      ? '僅查詢'
-                      : c.kind === 'reward'
-                        ? `上限 NT$ ${money(c.target)}`
-                        : `滿 NT$ ${money(c.target)}`}{' '}
-                    · {c.kind === 'unlimited' ? '長期' : periodNames[c.period]}
+                    {isUnicard(card) && isUnicardHundredCampaign(c)
+                      ? `月加碼上限 ${money(unicardPlanMeta(unicardPlan(card)).cap)} 點 · 每月`
+                      : c.kind === 'unlimited' || c.queryOnly || card.lookupOnly
+                        ? `僅查詢 · ${c.kind === 'unlimited' ? '長期' : periodNames[c.period]}`
+                        : c.kind === 'reward'
+                          ? `上限 NT$ ${money(c.target)} · ${periodNames[c.period]}`
+                          : `滿 NT$ ${money(c.target)} · ${periodNames[c.period]}`}
                     {!active && ' · 非當期'}
                   </span>
                 </div>

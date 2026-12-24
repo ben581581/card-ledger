@@ -18,7 +18,15 @@ import { parseChannels } from '../lib/channels';
 import { registrationFromFields, safeRegistrationUrl } from '../lib/registration';
 import { trackedRows } from '../lib/insights';
 import { type Catalog, type CatalogCard, catalogToLedger } from '../lib/catalog';
-import { type UnicardPlan, applyCardPlans, unicardPlanMeta } from '../lib/unicard';
+import {
+  type UnicardPlan,
+  applyCardPlans,
+  isUnicard,
+  matchUnicardMerchant,
+  unicardActiveHundredCampaigns,
+  unicardCapProgress,
+  unicardPlanMeta,
+} from '../lib/unicard';
 import { HomeView } from './views/home';
 import { OffersView } from './views/offers';
 import { Sheet } from './ui/sheet';
@@ -217,9 +225,20 @@ export default function App() {
     const lead = trackedRows(next, entry.date).find(
       r => entry.campaignIds.includes(r.c.id) && r.c.kind === 'reward' && r.p.active,
     );
+    const savedCard = next.cards.find(c => c.id === entry.cardId);
+    const uniToast =
+      !lead &&
+      savedCard &&
+      isUnicard(savedCard) &&
+      matchUnicardMerchant(entry.note, unicardActiveHundredCampaigns(next, savedCard, entry.date))
+        ? (() => {
+            const cap = unicardCapProgress(next, savedCard, entry.date);
+            return `百大加碼（${cap.label}） ${cap.status === 'full' ? '已滿' : `還能刷 ${money(cap.spendRemaining)}`}`;
+          })()
+        : null;
     const text = lead
       ? `${lead.c.name} ${lead.p.remaining === 0 ? '已滿' : `還能刷 ${money(Math.floor(lead.p.spendRemaining ?? 0))}`}`
-      : `已記 NT$ ${money(entry.amount)}`;
+      : uniToast || `已記 NT$ ${money(entry.amount)}`;
     setToast({
       text,
       undo: existing
